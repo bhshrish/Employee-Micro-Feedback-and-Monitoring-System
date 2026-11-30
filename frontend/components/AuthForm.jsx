@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { completeOAuthSignIn, getOAuthUrl, signInWithPassword, signupWithSession } from "@/lib/api";
+import { acceptInvitationWithCodeSession, completeOAuthSignIn, getOAuthUrl, signInWithPassword, signupWithSession } from "@/lib/api";
 import { useSubscription } from "@/lib/subscription";
 import { Icon } from "./Icon";
 import { FieldError } from "./UI";
@@ -110,7 +110,8 @@ export function AuthForm({ initialMode = "signin" }) {
                 if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid business email.";
                 if (password.length < 8) next.password = "Password must be at least 8 characters.";
             } else {
-                if (invitationCode.trim().length < 6) next.invitationCode = "Enter your invitation code.";
+                if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter the email address that received your invite.";
+                if (!/^\d{6}$/.test(invitationCode.trim())) next.invitationCode = "Enter the six-digit invitation code from your email.";
                 if (password.length < 8) next.password = "Password must be at least 8 characters.";
             }
         } else {
@@ -136,9 +137,10 @@ export function AuthForm({ initialMode = "signin" }) {
                         accountType: "business",
                         organizationName: organizationName.trim(),
                     })
-                    : await signupWithSession({
+                    : await acceptInvitationWithCodeSession({
                         name: `${firstName.trim()} ${lastName.trim()}`,
-                        invitationCode: invitationCode.trim(),
+                        email: email.trim(),
+                        code: invitationCode.trim(),
                         password,
                     })
                 : await signInWithPassword({
@@ -187,7 +189,8 @@ export function AuthForm({ initialMode = "signin" }) {
                     <label>First name<input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" placeholder="eg. John"/><FieldError>{errors.firstName}</FieldError></label>
                     <label>Last name<input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" placeholder="eg. Doe"/><FieldError>{errors.lastName}</FieldError></label>
                 </div>
-                <label>Invitation code<input value={invitationCode} onChange={(e) => setInvitationCode(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="xxxx1234xx56"/><FieldError>{errors.invitationCode}</FieldError></label>
+                <label>Work email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@company.com" required/><FieldError>{errors.email}</FieldError></label>
+                <label>Six-digit invitation code<input inputMode="numeric" maxLength={6} value={invitationCode} onChange={(e) => setInvitationCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="one-time-code" placeholder="123456" required/><FieldError>{errors.invitationCode}</FieldError></label>
             </> : <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="name@company.com"/><FieldError>{errors.email}</FieldError></label>}
 
             <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} maxLength={128} placeholder="Enter your password" required/><FieldError>{errors.password}</FieldError></label>

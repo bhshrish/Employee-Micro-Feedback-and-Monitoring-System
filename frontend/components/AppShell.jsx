@@ -14,6 +14,7 @@ const nav = [
     { href: "/monitoring", label: "Burnout monitor", icon: "pulse" },
     { href: "/attendance", label: "Attendance", icon: "calendar" },
     { href: "/tools", label: "Tools", icon: "calendar" },
+    { href: "/team-invite", label: "Team invite", icon: "mail" },
     { href: "/reports", label: "Reports", icon: "chart" },
     { href: "/settings", label: "Settings", icon: "settings" },
 ];
@@ -42,6 +43,8 @@ function AppFrame({ children }) {
         if (item.href === "/reports")
             return user?.role === "business";
         if (item.href === "/monitoring")
+            return user?.role === "business";
+        if (item.href === "/team-invite")
             return user?.role === "business";
         return true;
     });

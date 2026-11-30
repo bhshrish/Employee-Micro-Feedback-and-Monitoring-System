@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getTransporter = getTransporter;
 exports.deliver = deliver;
 exports.sendOtpEmail = sendOtpEmail;
+exports.sendTeamInviteEmail = sendTeamInviteEmail;
 exports.sendCalendarReminder = sendCalendarReminder;
 exports.sendPasswordResetEmail = sendPasswordResetEmail;
 exports.sendEmailChangeVerification = sendEmailChangeVerification;
@@ -52,6 +53,14 @@ async function sendOtpEmail({ to, code, expiresInMinutes }) {
         text: `Your CalmWork verification code is ${code}.\n\nIt expires in ${expiresInMinutes} minutes. If you did not request this code, you can ignore this email.\n`,
     });
 }
+async function sendTeamInviteEmail({ to, code, organizationName, teamName, expiresInDays }) {
+    const joinUrl = `${getConfig().FRONTEND_URL.replace(/\/$/, "")}/login?mode=signup`;
+    await deliver({
+        to,
+        subject: `You're invited to join ${organizationName} on CalmWork`,
+        text: `Hello,\n\n${organizationName} invited you to join the ${teamName} team on CalmWork.\n\nCreate your employee account here:\n${joinUrl}\n\nUse this six-digit invitation code during signup:\n\n${code}\n\nThis code expires in ${expiresInDays} days and can only be used once. If you were not expecting this invitation, you can ignore this email.\n`,
+    });
+}
 async function sendCalendarReminder({ to, name, title, startsAt, description }) {
     await deliver({
         to,
@@ -77,4 +86,4 @@ async function sendEmailChangeVerification({ to, token }) {
         text: `You requested to change the email address on your CalmWork account.\n\nVerify this address using the link below. It expires in ${config.PASSWORD_RESET_TTL_MINUTES} minutes:\n\n${verificationUrl}\n\nIf you did not request this change, you can ignore this email.\n`,
     });
 }
-module.exports = { sendOtpEmail, sendCalendarReminder, sendPasswordResetEmail, sendEmailChangeVerification };
+module.exports = { sendOtpEmail, sendTeamInviteEmail, sendCalendarReminder, sendPasswordResetEmail, sendEmailChangeVerification };

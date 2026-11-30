@@ -7,7 +7,7 @@ export function RouteGuard({ children }) {
     const { hydrated, authenticated, user } = useSubscription();
     const router = useRouter();
     const pathname = usePathname();
-    const businessOnly = ["/people", "/monitoring", "/reports"].some((route) => pathname === route || pathname.startsWith(`${route}/`));
+    const businessOnly = ["/people", "/team-invite", "/monitoring", "/reports"].some((route) => pathname === route || pathname.startsWith(`${route}/`));
     const authorized = !businessOnly || user?.role === "business";
     useEffect(() => {
         if (!hydrated)

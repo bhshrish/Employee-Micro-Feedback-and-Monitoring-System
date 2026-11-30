@@ -159,6 +159,42 @@ async function verifyOtp(input) {
         throw notFound("Account is unavailable");
     return auth.createSessionForUser(user);
 }
+async function verifyTeamInviteCode(input) {
+    const { destination } = normalizeDestination({ channel: "email", email: input.email });
+    const now = new Date();
+    const challenge = await OtpChallenge.findOneAndUpdate({
+        channel: "email",
+        destination,
+        purpose: "team-invite",
+        consumedAt: null,
+        expiresAt: { $gt: now },
+        attempts: { $lt: MAX_ATTEMPTS },
+    }, { $inc: { attempts: 1 } }, { new: true }).select("+codeHash");
+    if (!challenge)
+        throw unauthorized("The invitation code is invalid, expired, or has reached its attempt limit.");
+    const candidateHash = hashCode(destination, "team-invite", input.code);
+    if (!matchesCode(challenge.codeHash, candidateHash))
+        throw unauthorized("The invitation code is incorrect.");
+    const consumed = await OtpChallenge.updateOne({
+        _id: challenge._id,
+        consumedAt: null,
+        attempts: challenge.attempts,
+    }, { $set: { consumedAt: now } });
+    if (consumed.modifiedCount !== 1)
+        throw unauthorized("This invitation code has already been used.");
+    try {
+        return await auth.acceptInvitationByIdSession({
+            invitationId: challenge.payload.invitationId,
+            email: destination,
+            name: input.name,
+            password: input.password,
+        });
+    }
+    catch (error) {
+        await OtpChallenge.updateOne({ _id: challenge._id, consumedAt: now }, { $set: { consumedAt: null } });
+        throw error;
+    }
+}
 async function requestAdminOtp(email) {
     const destination = email.trim().toLowerCase();
     const configured = getConfig().OPS_ADMIN_EMAIL.toLowerCase();
@@ -167,4 +203,4 @@ async function requestAdminOtp(email) {
     await operationsAuth.getOperationsAdmin();
     return requestOtp({ email: destination, channel: "email", purpose: "admin" });
 }
-module.exports = { requestOtp, verifyOtp, requestAdminOtp, hashCode };
+module.exports = { requestOtp, verifyOtp, verifyTeamInviteCode, requestAdminOtp, hashCode, emailPattern };

@@ -5,7 +5,7 @@ const mongoose_1 = require("mongoose");
 const otpChallengeSchema = new mongoose_1.Schema({
     destination: { type: String, required: true, lowercase: true, trim: true },
     channel: { type: String, enum: ["email", "sms"], default: "email", required: true },
-    purpose: { type: String, required: true, enum: ["signin", "invitation", "admin"] },
+    purpose: { type: String, required: true, enum: ["signin", "invitation", "team-invite", "admin"] },
     codeHash: { type: String, required: true, select: false },
     payload: { type: mongoose_1.Schema.Types.Mixed, default: {} },
     attempts: { type: Number, min: 0, default: 0 },

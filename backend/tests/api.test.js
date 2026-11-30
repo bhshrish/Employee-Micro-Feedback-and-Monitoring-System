@@ -846,6 +846,109 @@ describe("PULSE API", () => {
         })
             .expect(401);
     });
+    it("emails one-time six-digit codes for up to five employees and accepts them into the selected team", async () => {
+        const owner = await signupAndSignin("batch-invite-owner@example.test");
+        const team = await request(app).post("/api/v1/workspace/teams")
+            .set("Authorization", "Bearer " + owner.body.accessToken)
+            .send({ name: "Batch invite team" }).expect(201);
+        const smtpKeys = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"];
+        const previousSmtp = Object.fromEntries(smtpKeys.map((key) => [key, process.env[key]]));
+        Object.assign(process.env, {
+            SMTP_HOST: "smtp.example.test",
+            SMTP_PORT: "587",
+            SMTP_USER: "sender@example.test",
+            SMTP_PASS: "test-password",
+            SMTP_FROM: "sender@example.test",
+        });
+        const transport = { sendMail: vi.fn().mockResolvedValue({ messageId: "team-invite-test" }) };
+        const transportSpy = vi.spyOn(nodemailer, "createTransport").mockReturnValue(transport);
+        try {
+            await request(app).post("/api/v1/workspace/invitations/batch")
+                .set("Authorization", "Bearer " + owner.body.accessToken)
+                .send({
+                    emails: [
+                        "one-batch-invite@example.test",
+                        "two-batch-invite@example.test",
+                        "three-batch-invite@example.test",
+                        "four-batch-invite@example.test",
+                        "five-batch-invite@example.test",
+                        "six-batch-invite@example.test",
+                    ],
+                    teamId: team.body.team._id,
+                }).expect(400);
+
+            const batch = await request(app).post("/api/v1/workspace/invitations/batch")
+                .set("Authorization", "Bearer " + owner.body.accessToken)
+                .send({
+                    emails: ["one-batch-invite@example.test", "two-batch-invite@example.test"],
+                    teamId: team.body.team._id,
+                }).expect(200);
+            assert.deepEqual(batch.body.sent, ["one-batch-invite@example.test", "two-batch-invite@example.test"]);
+            assert.deepEqual(batch.body.failed, []);
+            assert.equal(transport.sendMail.mock.calls.length, 2);
+            const codes = new Map(transport.sendMail.mock.calls.map(([message]) => [
+                message.to,
+                message.text.match(/\n\n(\d{6})\n\n/)?.[1],
+            ]));
+            const firstCode = codes.get("one-batch-invite@example.test");
+            const accepted = await request(app).post("/api/v1/auth/accept-invitation/code/session")
+                .send({
+                    email: "one-batch-invite@example.test",
+                    code: firstCode,
+                    name: "Batch Invite Employee",
+                    password: "correct-horse-battery",
+                }).expect(201);
+            assert.equal(accepted.body.user.teamId, team.body.team._id);
+            assert.equal(accepted.body.user.role, "individual");
+            assert.ok(accepted.headers["set-cookie"]?.some((cookie) => cookie.startsWith("calmwork_refresh=")));
+            await request(app).post("/api/v1/auth/accept-invitation/code/session")
+                .send({
+                    email: "one-batch-invite@example.test",
+                    code: firstCode,
+                    name: "Batch Invite Employee",
+                    password: "correct-horse-battery",
+                }).expect(401);
+
+            const secondCode = codes.get("two-batch-invite@example.test");
+            for (let attempt = 0; attempt < 5; attempt++) {
+                await request(app).post("/api/v1/auth/accept-invitation/code/session")
+                    .send({
+                        email: "two-batch-invite@example.test",
+                        code: "000000",
+                        name: "Batch Invite Employee",
+                        password: "correct-horse-battery",
+                    }).expect(401);
+            }
+            await request(app).post("/api/v1/auth/accept-invitation/code/session")
+                .send({
+                    email: "two-batch-invite@example.test",
+                    code: secondCode,
+                    name: "Batch Invite Employee",
+                    password: "correct-horse-battery",
+                }).expect(401);
+
+            transport.sendMail.mockRejectedValueOnce(new Error("provider rejected message"));
+            const failedDelivery = await request(app).post("/api/v1/workspace/invitations/batch")
+                .set("Authorization", "Bearer " + owner.body.accessToken)
+                .send({ emails: ["failed-delivery@example.test"], teamId: team.body.team._id })
+                .expect(200);
+            assert.deepEqual(failedDelivery.body.sent, []);
+            assert.match(failedDelivery.body.failed[0].message, /Email delivery failed/i);
+            assert.equal(await OtpChallenge.exists({
+                destination: "failed-delivery@example.test",
+                purpose: "team-invite",
+            }), null);
+        }
+        finally {
+            transportSpy.mockRestore();
+            for (const [key, value] of Object.entries(previousSmtp)) {
+                if (value === undefined)
+                    delete process.env[key];
+                else
+                    process.env[key] = value;
+            }
+        }
+    });
     it("stores pulse ratings without user identity or free-text comments and hides small groups", async () => {
         const account = await signupAndSignin("pulse@example.test");
         await request(app)

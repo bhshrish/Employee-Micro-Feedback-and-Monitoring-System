@@ -60,6 +60,17 @@ exports.inviteMember = (0, async_handler_1.asyncHandler)(async (req, res) => {
     };
     res.status(201).json({ invitation: result, data: { invitation: result } });
 });
+exports.inviteMembersBatch = (0, async_handler_1.asyncHandler)(async (req, res) => {
+    if (!req.auth)
+        throw (0, errors_1.unauthorized)();
+    const invitations = await workspace.createInvitationBatch(
+        req.auth.organizationId,
+        req.auth.userId,
+        req.body.emails,
+        req.body.teamId,
+    );
+    res.status(200).json(invitations);
+});
 exports.members = (0, async_handler_1.asyncHandler)(async (req, res) => {
     if (!req.auth)
         throw (0, errors_1.unauthorized)();

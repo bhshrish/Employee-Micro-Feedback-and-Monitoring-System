@@ -13,6 +13,7 @@ exports.signinWithOAuth = signinWithOAuth;
 exports.createInvitedUser = createInvitedUser;
 exports.acceptInvitation = acceptInvitation;
 exports.acceptInvitationSession = acceptInvitationSession;
+exports.acceptInvitationByIdSession = acceptInvitationByIdSession;
 exports.rotateRefreshToken = rotateRefreshToken;
 exports.revokeRefreshToken = revokeRefreshToken;
 exports.revokeAllRefreshTokens = revokeAllRefreshTokens;
@@ -193,6 +194,9 @@ async function createInvitedUser(input) {
     const invitation = await Invitation_1.Invitation.findOneAndUpdate({ tokenHash, email: input.email, acceptedAt: null, expiresAt: { $gt: now } }, { $set: { acceptedAt: now } }, { new: false });
     if (!invitation)
         throw (0, errors_1.unauthorized)("Invitation is invalid or expired");
+    return createUserFromInvitation(invitation, input, now);
+}
+async function createUserFromInvitation(invitation, input, acceptedAt) {
     try {
         if (await User_1.User.exists({ email: input.email })) {
             throw (0, errors_1.conflict)("An account with this email already exists", "EMAIL_IN_USE");
@@ -215,9 +219,23 @@ async function createInvitedUser(input) {
         return user;
     }
     catch (error) {
-        await Invitation_1.Invitation.updateOne({ _id: invitation._id, acceptedAt: now }, { $set: { acceptedAt: null } });
+        await Invitation_1.Invitation.updateOne({ _id: invitation._id, acceptedAt }, { $set: { acceptedAt: null } });
         throw error;
     }
+}
+async function acceptInvitationByIdSession(input) {
+    if (input.email.trim().toLowerCase() === (0, env_1.getConfig)().OPS_ADMIN_EMAIL.toLowerCase())
+        throw (0, errors_1.conflict)("This email is reserved for the platform administrator", "EMAIL_RESERVED");
+    const now = new Date();
+    const invitation = await Invitation_1.Invitation.findOneAndUpdate({
+        _id: input.invitationId,
+        email: input.email,
+        acceptedAt: null,
+        expiresAt: { $gt: now },
+    }, { $set: { acceptedAt: now } }, { new: false });
+    if (!invitation)
+        throw (0, errors_1.unauthorized)("Invitation is invalid or expired");
+    return createSessionForUser(await createUserFromInvitation(invitation, input, now));
 }
 async function acceptInvitation(input) {
     return publicUser(await createInvitedUser(input));

@@ -146,6 +146,10 @@ exports.acceptInvitation = (0, async_handler_1.asyncHandler)(async (req, res) =>
 exports.acceptInvitationSession = (0, async_handler_1.asyncHandler)(async (req, res) => {
     setSession(res, await auth.acceptInvitationSession(req.body), 201);
 });
+exports.acceptInvitationCodeSession = (0, async_handler_1.asyncHandler)(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    setSession(res, await otp.verifyTeamInviteCode(req.body), 201);
+});
 exports.refresh = (0, async_handler_1.asyncHandler)(async (req, res) => {
     const raw = req.cookies?.[cookieName];
     if (!raw)
