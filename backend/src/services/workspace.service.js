@@ -4,6 +4,7 @@ exports.listTeams = listTeams;
 exports.createTeam = createTeam;
 exports.archiveTeam = archiveTeam;
 exports.createInvitation = createInvitation;
+exports.createInvitationBatch = createInvitationBatch;
 exports.listMembers = listMembers;
 exports.updateMember = updateMember;
 exports.ensureTeamAccess = ensureTeamAccess;
@@ -11,9 +12,15 @@ const mongoose_1 = require("mongoose");
 const Team_1 = require("../models/Team");
 const User_1 = require("../models/User");
 const Invitation_1 = require("../models/Invitation");
+const OtpChallenge_1 = require("../models/OtpChallenge");
+const Organization_1 = require("../models/Organization");
 const node_crypto_1 = require("node:crypto");
 const env_1 = require("../config/env");
 const errors_1 = require("../utils/errors");
+const otpService = require("./otp.service");
+const { sendTeamInviteEmail } = require("./email.service");
+const MAX_TEAM_INVITES = 5;
+const INVITATION_TTL_MS = 7 * 86_400_000;
 async function listTeams(organizationId) {
     return Team_1.Team.find({ organizationId, archivedAt: null }).sort({ name: 1 }).lean();
 }
@@ -49,6 +56,103 @@ async function createInvitation(organizationId, inviterId, email, teamId) {
     await Invitation_1.Invitation.updateMany({ organizationId, email: normalizedEmail, acceptedAt: null }, { $set: { acceptedAt: new Date() } });
     await Invitation_1.Invitation.create({ organizationId, teamId, inviterId, email: normalizedEmail, tokenHash, expiresAt });
     return { email: normalizedEmail, teamId: teamId.toString(), expiresAt, token: rawToken };
+}
+async function createInvitationBatch(organizationId, inviterId, emails, teamId) {
+    const normalizedEmails = emails.map((email) => email.trim().toLowerCase());
+    if (new Set(normalizedEmails).size !== normalizedEmails.length)
+        throw (0, errors_1.badRequest)("Each email address can only appear once");
+    if (normalizedEmails.length < 1 || normalizedEmails.length > MAX_TEAM_INVITES)
+        throw (0, errors_1.badRequest)(`Invite between 1 and ${MAX_TEAM_INVITES} employees at a time`);
+    if (!mongoose_1.Types.ObjectId.isValid(teamId))
+        throw (0, errors_1.notFound)("Team not found");
+    const team = await Team_1.Team.findOne({ _id: teamId, organizationId, archivedAt: null }).lean();
+    if (!team)
+        throw (0, errors_1.notFound)("Team not found");
+    const organization = await Organization_1.Organization.findById(organizationId).select("name").lean();
+    if (!organization)
+        throw (0, errors_1.notFound)("Workspace not found");
+    const reservedEmail = env_1.getConfig().OPS_ADMIN_EMAIL.toLowerCase();
+    if (normalizedEmails.includes(reservedEmail))
+        throw (0, errors_1.badRequest)("The platform administrator email cannot be invited");
+    const existingUsers = await User_1.User.find({
+        $or: normalizedEmails.map((email) => ({ email: otpService.emailPattern(email) })),
+    }).select("email").lean();
+    if (existingUsers.length) {
+        const existingEmail = existingUsers[0].email;
+        throw (0, errors_1.badRequest)(`An account with ${existingEmail} already exists`);
+    }
+
+    const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    const sent = [];
+    const failed = [];
+    for (const email of normalizedEmails) {
+        const rawToken = (0, node_crypto_1.randomBytes)(32).toString("base64url");
+        const tokenHash = (0, node_crypto_1.createHmac)("sha256", (0, env_1.getConfig)().JWT_REFRESH_SECRET).update(rawToken).digest("hex");
+        const code = String((0, node_crypto_1.randomInt)(100000, 1000000));
+        const invitation = await Invitation_1.Invitation.create({
+            organizationId,
+            teamId,
+            inviterId,
+            email,
+            tokenHash,
+            expiresAt,
+        });
+        const challengeFilter = { channel: "email", destination: email, purpose: "team-invite" };
+        const previousChallenge = await OtpChallenge_1.OtpChallenge.findOne(challengeFilter).select("+codeHash").lean();
+        const challenge = await OtpChallenge_1.OtpChallenge.findOneAndUpdate(challengeFilter, {
+            $set: {
+                ...challengeFilter,
+                codeHash: otpService.hashCode(email, "team-invite", code),
+                payload: { invitationId: invitation._id.toString() },
+                attempts: 0,
+                resendAfter: expiresAt,
+                expiresAt,
+                consumedAt: null,
+            },
+        }, { upsert: true, new: true, runValidators: true });
+        try {
+            await sendTeamInviteEmail({
+                to: email,
+                code,
+                organizationName: organization.name,
+                teamName: team.name,
+                expiresInDays: 7,
+            });
+            await Invitation_1.Invitation.updateMany({
+                organizationId,
+                email,
+                acceptedAt: null,
+                _id: { $ne: invitation._id },
+            }, { $set: { acceptedAt: new Date() } });
+            sent.push(email);
+        }
+        catch (error) {
+            await Invitation_1.Invitation.deleteOne({ _id: invitation._id, acceptedAt: null });
+            if (previousChallenge) {
+                await OtpChallenge_1.OtpChallenge.updateOne({ _id: challenge._id }, {
+                    $set: {
+                        codeHash: previousChallenge.codeHash,
+                        payload: previousChallenge.payload,
+                        attempts: previousChallenge.attempts,
+                        resendAfter: previousChallenge.resendAfter,
+                        expiresAt: previousChallenge.expiresAt,
+                        consumedAt: previousChallenge.consumedAt,
+                    },
+                });
+            }
+            else {
+                await OtpChallenge_1.OtpChallenge.deleteOne({
+                    _id: challenge._id,
+                    "payload.invitationId": invitation._id.toString(),
+                });
+            }
+            failed.push({
+                email,
+                message: error instanceof Error ? error.message : "Email delivery failed.",
+            });
+        }
+    }
+    return { sent, failed };
 }
 async function listMembers(organizationId, teamId) {
     const users = await User_1.User.find({ organizationId, ...(teamId ? { teamId } : {}) }).select("name email role teamId createdAt").populate("teamId", "name").sort({ name: 1 }).lean();

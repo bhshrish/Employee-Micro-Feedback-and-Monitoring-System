@@ -24,7 +24,7 @@ export function setAdminToken(token) {
 function isAuthPath(path) {
     return path.startsWith("/auth/otp/") ||
         path.startsWith("/auth/oauth/") ||
-        ["/auth/refresh", "/auth/signin", "/auth/login", "/auth/signup", "/auth/signup/session", "/auth/accept-invitation", "/auth/accept-invitation/session", "/auth/forgot-password", "/auth/reset-password", "/auth/email-change/verify"].includes(path) ||
+        ["/auth/refresh", "/auth/signin", "/auth/login", "/auth/signup", "/auth/signup/session", "/auth/accept-invitation", "/auth/accept-invitation/session", "/auth/accept-invitation/code/session", "/auth/forgot-password", "/auth/reset-password", "/auth/email-change/verify"].includes(path) ||
         path.startsWith("/operations/auth/otp/");
 }
 function apiError(status, code, message) {
@@ -184,6 +184,16 @@ export async function acceptInvitationWithSession(input) {
     localStorage.setItem("calmwork:auth", "true");
     return result.user;
 }
+export async function acceptInvitationWithCodeSession(input) {
+    const result = await requestRequired("/auth/accept-invitation/code/session", {
+        method: "POST",
+        body: JSON.stringify(input),
+    }, false);
+    if (result.accessToken)
+        setAccessToken(result.accessToken);
+    localStorage.setItem("calmwork:auth", "true");
+    return result.user;
+}
 export async function requestPasswordReset(email) {
     return request("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }, false);
 }
@@ -303,6 +313,12 @@ export async function createWorkspaceTeam(name) {
 }
 export async function inviteWorkspaceMember(email, teamId) {
     return request("/workspace/invitations", { method: "POST", body: JSON.stringify({ email, teamId }) });
+}
+export async function inviteWorkspaceMembers(emails, teamId) {
+    return requestRequired("/workspace/invitations/batch", {
+        method: "POST",
+        body: JSON.stringify({ emails, teamId }),
+    });
 }
 export async function updateWorkspaceMember(memberId, input) {
     return request(`/workspace/members/${encodeURIComponent(memberId)}`, { method: "PATCH", body: JSON.stringify(input) });

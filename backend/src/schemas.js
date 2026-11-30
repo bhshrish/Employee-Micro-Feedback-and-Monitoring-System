@@ -56,6 +56,16 @@ exports.invitationCreateSchema = zod_1.z.object({
     email,
     teamId: zod_1.z.string().regex(/^[a-f\d]{24}$/i),
 }).strict();
+exports.workspaceInvitationBatchSchema = zod_1.z.object({
+    emails: zod_1.z.array(email).min(1).max(5),
+    teamId: zod_1.z.string().regex(/^[a-f\d]{24}$/i),
+}).strict();
+exports.invitationCodeAcceptSchema = zod_1.z.object({
+    email,
+    code: zod_1.z.string().regex(/^\d{6}$/),
+    name: zod_1.z.string().trim().min(2).max(100),
+    password,
+}).strict();
 exports.pulseSchema = zod_1.z.object({
     mood: zod_1.z.number().int().min(1).max(5),
     stress: zod_1.z.number().int().min(1).max(5),
