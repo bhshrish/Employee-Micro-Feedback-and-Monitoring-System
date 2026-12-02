@@ -135,9 +135,8 @@ async function verifiedClaims(settings, idToken, expectedNonce) {
         typeof claims.sub !== "string" || claims.sub.length > 255) {
         throw new AppError(401, "The sign-in token could not be verified.", "OAUTH_INVALID_TOKEN");
     }
-    if (claims.email !== undefined &&
-        (typeof claims.email !== "string" ||
-            !(claims.email_verified === true || claims.email_verified === "true"))) {
+    if (typeof claims.email !== "string" ||
+        !(claims.email_verified === true || claims.email_verified === "true")) {
         throw new AppError(401, "The provider did not return a verified email address.", "OAUTH_EMAIL_UNVERIFIED");
     }
     return claims;
@@ -184,6 +183,7 @@ async function completeAuthorization(provider, { state, code, error: providerErr
         subject: claims.sub,
         email: claims.email,
         emailVerified: claims.email_verified === true || claims.email_verified === "true",
+        name: claims.name,
     });
 }
 

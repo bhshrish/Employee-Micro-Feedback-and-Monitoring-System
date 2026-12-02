@@ -12,6 +12,8 @@ import { PulseResponse } from "../src/models/PulseResponse";
 import { PulseReceipt } from "../src/models/PulseReceipt";
 import { Team } from "../src/models/Team";
 import { User } from "../src/models/User";
+import { Invitation } from "../src/models/Invitation";
+import { OAuthIdentity } from "../src/models/OAuthIdentity";
 import { TeamActivity } from "../src/models/TeamActivity";
 import { Invoice } from "../src/models/Invoice";
 import { GeneratedReport } from "../src/models/GeneratedReport";
@@ -27,7 +29,7 @@ import { EmailChangeToken } from "../src/models/EmailChangeToken";
 import { OperationsAdmin } from "../src/models/OperationsAdmin";
 import { EmployeeTool } from "../src/models/EmployeeTool";
 import { migrateLegacyData } from "../src/legacy-migration";
-import { signin as createTestSession } from "../src/services/auth.service";
+import { signin as createTestSession, signinWithOAuth } from "../src/services/auth.service";
 import { sendOtpEmail } from "../src/services/email.service";
 import { hashCode } from "../src/services/otp.service";
 const nodemailer = createRequire(import.meta.url)("nodemailer");
@@ -97,6 +99,71 @@ afterAll(async () => {
     await mongo?.stop();
 });
 describe("PULSE API", () => {
+    it("normalizes verified Google email and links an existing employee by subject", async () => {
+        const employee = await signup("google-existing@example.test", "Existing Employee").expect(201);
+        const session = await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-existing",
+            email: "  GOOGLE-EXISTING@EXAMPLE.TEST ",
+            emailVerified: true,
+        });
+        assert.equal(session.user.id, employee.body.user.id);
+        assert.equal((await OAuthIdentity.findOne({ subject: "google-subject-existing" }))?.email, "google-existing@example.test");
+
+        const repeatSession = await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-existing",
+            email: "changed-google-email@example.test",
+            emailVerified: true,
+        });
+        assert.equal(repeatSession.user.id, employee.body.user.id);
+    });
+    it("accepts a pending employee invitation during verified Google sign-in", async () => {
+        const owner = await signupAndSignin("google-oauth-owner@example.test", "OAuth Workspace", "business");
+        const invitation = await Invitation.create({
+            organizationId: owner.body.user.organizationId,
+            teamId: owner.body.user.teamId,
+            inviterId: owner.body.user.id,
+            email: "google-invitee@example.test",
+            tokenHash: "google-oauth-invitation-hash",
+            expiresAt: new Date(Date.now() + 86_400_000),
+        });
+
+        const session = await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-invitee",
+            email: " Google-Invitee@Example.Test ",
+            emailVerified: true,
+            name: "Google Invitee",
+        });
+        const acceptedInvitation = await Invitation.findById(invitation._id);
+        const identity = await OAuthIdentity.findOne({ subject: "google-subject-invitee" });
+        assert.equal(session.user.email, "google-invitee@example.test");
+        assert.equal(session.user.role, "individual");
+        assert.equal(session.user.organizationId, owner.body.user.organizationId);
+        assert.ok(acceptedInvitation?.acceptedAt);
+        assert.equal(identity?.userId.toString(), session.user.id);
+    });
+    it("requires a verified email and reports when no employee account or invitation matches", async () => {
+        await assert.rejects(
+            signinWithOAuth({
+                provider: "google",
+                subject: "google-subject-unverified",
+                email: "unverified@example.test",
+                emailVerified: false,
+            }),
+            (error) => error.code === "OAUTH_EMAIL_UNVERIFIED",
+        );
+        await assert.rejects(
+            signinWithOAuth({
+                provider: "google",
+                subject: "google-subject-no-account",
+                email: "missing@example.test",
+                emailVerified: true,
+            }),
+            (error) => error.code === "OAUTH_NO_ACCOUNT",
+        );
+    });
     it("serves liveness, readiness, and API docs without authentication", async () => {
         await request(app).get("/health").expect(200).expect({ status: "ok" });
         await request(app).get("/health/live").expect(200);

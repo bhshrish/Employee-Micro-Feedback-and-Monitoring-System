@@ -68,6 +68,29 @@ function oauthStateCookieOptions(provider, includeMaxAge = true) {
         ...(includeMaxAge ? { maxAge: 10 * 60 * 1000 } : {}),
     };
 }
+function oauthErrorCode(error) {
+    if (!(error instanceof errors_1.AppError))
+        return "failed";
+    const codes = {
+        OAUTH_CANCELLED: "cancelled",
+        OAUTH_NOT_CONFIGURED: "not_configured",
+        OAUTH_STATE_INVALID: "invalid_state",
+        OAUTH_CODE_INVALID: "invalid_response",
+        OAUTH_EMAIL_UNVERIFIED: "email_unverified",
+        OAUTH_NO_ACCOUNT: "no_account",
+        OAUTH_EMPLOYEE_ONLY: "employee_only",
+        OAUTH_ACCOUNT_INACTIVE: "account_inactive",
+        OAUTH_WORKSPACE_INACTIVE: "workspace_inactive",
+        OAUTH_IDENTITY_CONFLICT: "identity_conflict",
+        OAUTH_IDENTITY_UNAVAILABLE: "identity_unavailable",
+        OAUTH_ACCOUNT_EXISTS: "account_exists",
+        OAUTH_PROVIDER_REJECTED: "provider_rejected",
+        OAUTH_PROVIDER_UNAVAILABLE: "provider_unavailable",
+        OAUTH_INVALID_KEYS: "provider_unavailable",
+        OAUTH_INVALID_TOKEN: "token_invalid",
+    };
+    return codes[error.code] || (error.statusCode < 500 ? "request_rejected" : "failed");
+}
 function setSession(res, result, statusCode = 200, exposeAccessToken = true) {
     setSessionCookies(res, result);
     res.setHeader("Cache-Control", "no-store");
@@ -104,9 +127,12 @@ exports.oauthStart = (0, async_handler_1.asyncHandler)(async (req, res) => {
         res.cookie(oauthStateCookieName(provider), authorization.state, oauthStateCookieOptions(provider));
         res.redirect(302, authorization.authorizationUrl);
     } catch (error) {
-        if (!(error instanceof errors_1.AppError))
+        if (!(error instanceof errors_1.AppError)) {
+            logger_1.logger.error({ provider, oauthError: "failed", errorName: error instanceof Error ? error.name : "UnknownError" }, "OAuth sign-in could not start");
             throw error;
-        const code = error.code === "OAUTH_NOT_CONFIGURED" ? "not_configured" : "failed";
+        }
+        const code = oauthErrorCode(error);
+        logger_1.logger.warn({ provider, oauthError: code, errorCode: error.code }, "OAuth sign-in could not start");
         res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`);
     }
 });
@@ -125,16 +151,16 @@ exports.oauthCallback = (0, async_handler_1.asyncHandler)(async (req, res) => {
         res.setHeader("Cache-Control", "no-store");
         res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth=success&oauth_provider=${encodeURIComponent(provider)}`);
     } catch (error) {
-        if (!(error instanceof errors_1.AppError)) {
-            logger_1.logger.error({ provider, errorName: error instanceof Error ? error.name : "UnknownError" }, "OAuth callback failed");
-        }
-        const code = error instanceof errors_1.AppError && error.code === "OAUTH_CANCELLED"
-            ? "cancelled"
-            : error instanceof errors_1.AppError && error.code === "OAUTH_NOT_CONFIGURED"
-                ? "not_configured"
-                : error instanceof errors_1.AppError && error.statusCode < 500
-                    ? "rejected"
-                    : "failed";
+        const code = oauthErrorCode(error);
+        const log = error instanceof errors_1.AppError && error.statusCode < 500
+            ? logger_1.logger.warn.bind(logger_1.logger)
+            : logger_1.logger.error.bind(logger_1.logger);
+        log({
+            provider,
+            oauthError: code,
+            errorCode: error instanceof errors_1.AppError ? error.code : undefined,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+        }, "OAuth callback failed");
         res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`);
     }
 });

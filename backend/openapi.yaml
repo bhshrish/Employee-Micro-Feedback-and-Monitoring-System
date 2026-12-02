@@ -176,12 +176,12 @@ paths:
           schema: { type: string, enum: [google] }
       responses:
         "302": { description: Redirect to the selected identity provider }
-        "303": { description: OAuth setup error; redirects back to the frontend sign-in page }
+        "303": { description: Redirect back to the frontend sign-in page with an oauth_error query value }
   /auth/oauth/{provider}/callback:
     get:
       tags: [Authentication]
       summary: Complete Google employee sign-in
-      description: Validates the OAuth state, exchanges the authorization code, verifies the provider ID token, sets the session cookies, and redirects to the frontend.
+      description: Validates OAuth state, exchanges the authorization code, requires a verified provider email, signs in an existing employee or accepts a pending invitation, sets session cookies, and redirects to the frontend. Errors redirect with oauth_error values such as cancelled, not_configured, invalid_state, email_unverified, no_account, employee_only, account_inactive, workspace_inactive, provider_unavailable, or failed.
       parameters:
         - in: path
           name: provider
@@ -198,7 +198,7 @@ paths:
           name: error
           schema: { type: string }
       responses:
-        "303": { description: Redirect to the frontend sign-in or dashboard handoff }
+        "303": { description: Redirect to the frontend sign-in or dashboard handoff; success uses oauth=success and failures include oauth_error }
   /auth/forgot-password:
     post:
       tags: [Authentication]
