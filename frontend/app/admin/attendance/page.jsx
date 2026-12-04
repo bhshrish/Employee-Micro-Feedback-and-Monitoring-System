@@ -87,7 +87,7 @@ export function AdminAttendance() {
                     <h1>Platform operations sign-in</h1>
                     <p>Use a one-time code to access platform operations.</p>
                     {error && <FieldError>{error}</FieldError>}
-                    <button className="button" type="button" onClick={() => window.location.assign("/admin/login")}>Continue to administrator sign in</button>
+                    <button className="button" type="button" onClick={() => window.location.assign("/admin")}>Continue to administrator sign in</button>
                 </div>
             </main>);
     }

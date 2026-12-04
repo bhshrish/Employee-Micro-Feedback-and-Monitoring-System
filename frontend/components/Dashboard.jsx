@@ -1,83 +1,163 @@
 "use client";
-import { useEffect, useState } from "react";
-import { getDashboardData } from "@/lib/api";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createToolPlanner, getDashboardData, getPulseStatus, getToolCalendar, getToolPlanner, updateToolPlanner } from "@/lib/api";
 import { useSubscription } from "@/lib/subscription";
 import { AppShell } from "./AppShell";
-import { TimerControl } from "./TimerControl";
-import { PulseForm } from "./PulseForm";
-import { EmptyState, KpiCard, Skeleton } from "./UI";
-import { SvgBarChart, SvgDonut, SvgLine, WeeklyStacked } from "./Charts";
+import { Icon } from "./Icon";
+import { FieldError, Skeleton } from "./UI";
+
+function formatProductiveTime(hours) {
+    const minutes = Math.round(hours * 60);
+    if (minutes < 60)
+        return `${minutes}m`;
+    const wholeHours = Math.floor(minutes / 60);
+    const remainingMinutes = minutes % 60;
+    return remainingMinutes ? `${wholeHours}h ${remainingMinutes}m` : `${wholeHours}h`;
+}
+
+function formatEventDate(value) {
+    return new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
 function DashboardContent() {
-    const [range, setRange] = useState("Today");
+    const { user } = useSubscription();
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
-    const { user } = useSubscription();
-    useEffect(() => {
-        let active = true;
-        let loading = false;
-        const reset = window.setTimeout(() => {
-            setData(null);
-            setError("");
-        }, 0);
-        const sync = async () => {
-            if (loading)
-                return;
-            loading = true;
-            try {
-                const next = await getDashboardData(range);
-                if (active) {
-                    setData(next);
-                    setError("");
-                }
-            }
-            catch (cause) {
-                if (active)
-                    setError(cause instanceof Error ? cause.message : "Could not load your activity data.");
-            }
-            finally {
-                loading = false;
-            }
-        };
-        void sync();
-        const timer = window.setInterval(() => void sync(), 15_000);
-        return () => {
-            active = false;
-            window.clearTimeout(reset);
-            window.clearInterval(timer);
-        };
-    }, [range]);
+    const [loading, setLoading] = useState(true);
+    const [taskTitle, setTaskTitle] = useState("");
+    const [savingTask, setSavingTask] = useState(false);
+    const [updatingTaskId, setUpdatingTaskId] = useState("");
     const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
     const hour = new Date().getHours();
     const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
     const firstName = user?.name.trim().split(/\s+/)[0] || "there";
-    const trackedSeconds = data ? Number.parseFloat(data.kpis.total) * 3600 : 0;
-    const activeSeconds = data ? Number.parseFloat(data.kpis.active) * 3600 : 0;
-    const activeShare = trackedSeconds ? Math.round(activeSeconds / trackedSeconds * 100) : 0;
-    return <div className="dashboard-page">
-    <div className="app-page-heading">
-      <div><p className="section-label">{today}</p><h1>{greeting}, {firstName}.</h1><p>A clear view of your time and energy—just for you.</p></div>
-      <div className="range-switcher" role="group" aria-label="Dashboard date range">{["Today", "7d", "30d"].map((item) => <button key={item} className={range === item ? "active" : ""} onClick={() => setRange(item)} aria-pressed={range === item}>{item}</button>)}</div>
-    </div>
-    <TimerControl />
-    {!data && !error ? <div className="loading-grid"><Skeleton lines={4}/><Skeleton lines={4}/><Skeleton lines={4}/></div> : null}
-    {error ? <EmptyState title="Activity data unavailable" text={error}/> : null}
-    {data ? <>
-      <section className="kpi-grid" aria-label="Activity key performance indicators">
-        <KpiCard label={`Total tracked (${range})`} value={data.kpis.total} note={`Across ${data.sessions} recorded sessions`} icon="clock"/>
-        <KpiCard label="Active time" value={data.kpis.active} note={`${activeShare}% of tracked time`} icon="pulse"/>
-        <KpiCard label="Idle time" value={data.kpis.idle} note="Stored separately" icon="clock"/>
-        <KpiCard label="Productive" value={`${data.kpis.productive}%`} note="Of active tracked time" icon="spark"/>
-        <KpiCard label="Last 7 days" value={data.kpis.weekly} note="Recorded activity" icon="chart"/>
-        <KpiCard label="Current streak" value={`${data.kpis.streak} days`} note="Consecutive days with recorded activity" icon="users"/>
-      </section>
-      <div className="dashboard-grid">
-        <section className="data-card span-2 daily-activity"><div className="card-heading"><div><p className="section-label">{range === "Today" ? "Today" : range === "7d" ? "Last 7 days" : "Last 30 days"}</p><h2>Activity timeline</h2></div><div className="chart-legend"><span><i className="legend-active"/>Active</span><span><i className="legend-idle"/>Idle</span></div></div><SvgBarChart data={data.daily}/></section>
-        <PulseForm />
-        <section className="data-card span-2 weekly-activity"><div className="card-heading"><div><p className="section-label">Last 7 days</p><h2>Where your time went</h2></div><div className="chart-legend"><span><i className="legend-active"/>Productive</span><span><i className="legend-neutral"/>Neutral</span><span><i className="legend-idle"/>Idle</span></div></div><WeeklyStacked data={data.weekly}/></section>
-        <section className="data-card donut-card"><div className="card-heading"><div><p className="section-label">Focus</p><h2>Productive vs. other</h2></div></div><SvgDonut productive={data.kpis.productive}/><div className="donut-details"><p><span>Productive work</span><strong>{data.productiveHours.toFixed(1)}h</strong></p><p><span>Other active time</span><strong>{data.neutralHours.toFixed(1)}h</strong></p><p><span>Idle</span><strong>{data.kpis.idle}</strong></p></div></section>
-        <section className="data-card span-3 trend-card"><div className="card-heading"><div><p className="section-label">Recent activity</p><h2>Your productive rhythm</h2></div></div><SvgLine data={data.trend} label="Recent daily productivity percentages"/></section>
-      </div>
-    </> : null}
-  </div>;
+
+    const loadData = useCallback(async () => {
+        const [activity, tasks, events, pulse] = await Promise.all([
+            getDashboardData("Today"),
+            getToolPlanner(),
+            getToolCalendar(),
+            getPulseStatus(),
+        ]);
+        setData({ activity, tasks, events, pulse, loadedAt: Date.now() });
+        setError("");
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        const timeout = window.setTimeout(() => {
+            loadData().catch((cause) => {
+                if (active)
+                    setError(cause instanceof Error ? cause.message : "Could not load your day.");
+            }).finally(() => {
+                if (active)
+                    setLoading(false);
+            });
+        }, 0);
+        return () => {
+            active = false;
+            window.clearTimeout(timeout);
+        };
+    }, [loadData]);
+
+    const openTasks = useMemo(() => (data?.tasks ?? []).filter((task) => task.status === "open"), [data]);
+    const upcomingEvents = useMemo(() => (data?.events ?? [])
+        .filter((event) => new Date(event.startsAt).getTime() >= (data?.loadedAt ?? 0))
+        .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
+        .slice(0, 3), [data]);
+    const wellbeing = data?.pulse?.submittedThisWeek
+        ? (5 - Number(data.pulse.burnoutMetrics?.score ?? 50) / 25).toFixed(1)
+        : "Not yet";
+
+    const addTask = async (event) => {
+        event.preventDefault();
+        const title = taskTitle.trim();
+        if (!title)
+            return;
+        setSavingTask(true);
+        setError("");
+        try {
+            const task = await createToolPlanner({ title, estimatedMinutes: 30 });
+            setData((current) => current ? { ...current, tasks: [task, ...current.tasks] } : current);
+            setTaskTitle("");
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Could not add your task.");
+        } finally {
+            setSavingTask(false);
+        }
+    };
+
+    const completeTask = async (task) => {
+        setUpdatingTaskId(task._id);
+        setError("");
+        try {
+            await updateToolPlanner(task._id, { status: "completed" });
+            setData((current) => current ? {
+                ...current,
+                tasks: current.tasks.map((item) => item._id === task._id ? { ...item, status: "completed" } : item),
+            } : current);
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Could not update your task.");
+        } finally {
+            setUpdatingTaskId("");
+        }
+    };
+
+    return <div className="dashboard-page my-day-page">
+        <div className="app-page-heading">
+            <div>
+                <p className="section-label">My day</p>
+                <h1>{greeting}, {firstName}.</h1>
+                <p>A simple view of what needs your attention and how work has been feeling.</p>
+            </div>
+            <div className="my-day-actions">
+                {user?.role === "business" && <Link className="button button-outline button-small" href="/people">People & teams</Link>}
+                <Link className="button button-small" href="/check-in">Weekly check-in <Icon name="arrow" size={17}/></Link>
+            </div>
+        </div>
+        <p className="my-day-date">{today}</p>
+        {error && <FieldError>{error}</FieldError>}
+        {loading ? <div className="my-day-skeleton"><Skeleton lines={4}/><Skeleton lines={4}/><Skeleton lines={3}/></div> : data && <>
+            <section className="kpi-grid my-day-kpis" aria-label="Today's summary">
+                <article className="kpi-card"><div className="kpi-label"><Icon name="shield" size={20}/><span>Latest wellbeing score</span></div><strong>{wellbeing}</strong><p>{data.pulse.submittedThisWeek ? "Your private check-in" : "Complete your first check-in"}</p></article>
+                <article className="kpi-card"><div className="kpi-label"><Icon name="clock" size={20}/><span>Productive time today</span></div><strong>{formatProductiveTime(data.activity.productiveHours)}</strong><p>{data.activity.sessions ? "Based on your recorded sessions" : "No activity summary recorded"}</p></article>
+                <article className="kpi-card"><div className="kpi-label"><Icon name="check" size={20}/><span>Open tasks</span></div><strong>{openTasks.length}</strong><p>{data.tasks.filter((task) => task.status === "completed").length} completed</p></article>
+            </section>
+            <div className="my-day-grid">
+                <section className="data-card my-day-tasks">
+                    <div className="card-heading">
+                        <div><h2>Today’s tasks</h2><p>Keep your next steps in view.</p></div>
+                        <Link className="text-link" href="/planner">Open planner <Icon name="arrow" size={16}/></Link>
+                    </div>
+                    <form className="my-day-quick-add" onSubmit={addTask}>
+                        <label className="visually-hidden" htmlFor="my-day-task">Add a task</label>
+                        <input id="my-day-task" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} maxLength={160} placeholder="What needs doing?"/>
+                        <button className="quick-add-button" disabled={savingTask || !taskTitle.trim()} aria-label="Add task"><Icon name="plus" size={21}/></button>
+                    </form>
+                    {openTasks.length ? <ul className="my-day-task-list">{openTasks.slice(0, 5).map((task) => <li key={task._id}>
+                        <button type="button" className="task-complete-button" disabled={updatingTaskId === task._id} onClick={() => void completeTask(task)} aria-label={`Complete ${task.title}`}><Icon name="check" size={17}/></button>
+                        <span>{task.title}</span>
+                        {task.estimatedMinutes > 0 && <small>{task.estimatedMinutes} min</small>}
+                    </li>)}</ul> : <div className="my-day-empty"><strong>Your list is clear</strong><p>Add a task above, or enjoy having nothing outstanding.</p></div>}
+                </section>
+                <section className="data-card my-day-calendar">
+                    <div className="card-heading"><h2><Icon name="calendar" size={21}/>Coming up</h2><Link className="text-link" href="/calendar">Open calendar <Icon name="arrow" size={16}/></Link></div>
+                    {upcomingEvents.length ? <ul className="my-day-event-list">{upcomingEvents.map((event) => <li key={event._id}>
+                        <span className="event-mark"><Icon name={event.kind === "meeting" ? "users" : "bell"} size={18}/></span>
+                        <span><strong>{event.title}</strong><small>{formatEventDate(event.startsAt)}</small></span>
+                    </li>)}</ul> : <div className="my-day-empty"><strong>Nothing scheduled</strong><p>Add reminders and focus time in Calendar.</p></div>}
+                    <Link href="/calendar" className="my-day-inline-link">Open calendar <Icon name="arrow" size={16}/></Link>
+                </section>
+            </div>
+            <section className="my-day-checkin-callout">
+                <div><Icon name="pulse" size={23}/><span><strong>Two minutes for yourself</strong><small>Your personal answers stay private. Team results are anonymized.</small></span></div>
+                <Link href="/check-in" className="button button-light button-small">{data.pulse.submittedThisWeek ? "View this week’s check-in" : "Take this week’s check-in"}</Link>
+            </section>
+        </>}
+    </div>;
 }
-export function Dashboard() { return <AppShell><DashboardContent /></AppShell>; }
+
+export function Dashboard() {
+    return <AppShell><DashboardContent /></AppShell>;
+}

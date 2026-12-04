@@ -9,6 +9,7 @@ import { FieldError } from "./UI";
 export function AdminLoginForm() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const router = useRouter();
@@ -34,7 +35,14 @@ export function AdminLoginForm() {
             <p>Sign in with the configured administrator email and password.</p>
             <form onSubmit={submit}>
                 <label>Administrator email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="username" autoCapitalize="none"/></label>
-                <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password"/></label>
+                <label>Password
+                    <div className="password-input">
+                        <input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password"/>
+                        <button type="button" className="password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                            <Icon name={showPassword ? "eyeOff" : "eye"} size={20}/>
+                        </button>
+                    </div>
+                </label>
                 <FieldError>{error}</FieldError>
                 <button className="button button-full" disabled={loading}>{loading ? "Please wait…" : "Sign in"}<Icon name="arrow"/></button>
             </form>

@@ -43,7 +43,6 @@ const OAuthIdentity_1 = require("../models/OAuthIdentity");
 const email_1 = require("./email.service");
 const operationsAuth = require("./operations-auth.service");
 const errors_1 = require("../utils/errors");
-const { isBusinessEmail } = require("../utils/business-email");
 const { hasActiveWorkspace } = require("../utils/active-workspace");
 const BCRYPT_ROUNDS = 12;
 function hashRefreshToken(token) {
@@ -100,8 +99,6 @@ function publicUser(user) {
 }
 async function createOwnerAccount(input) {
     const accountType = input.accountType || "individual";
-    if (accountType === "business" && !isBusinessEmail(input.email))
-        throw (0, errors_1.badRequest)("Business accounts must use a business email address. Gmail is accepted; Yahoo, Outlook, Hotmail, and similar providers are not.", "BUSINESS_EMAIL_REQUIRED");
     if (input.email.trim().toLowerCase() === (0, env_1.getConfig)().OPS_ADMIN_EMAIL.toLowerCase())
         throw (0, errors_1.conflict)("This email is reserved for the platform administrator", "EMAIL_RESERVED");
     if (await User_1.User.exists({ email: input.email }))
@@ -156,32 +153,87 @@ async function signin(input) {
         throw (0, errors_1.unauthorized)("This workspace is inactive");
     return createSessionForUser(user);
 }
-async function signinWithOAuth({ provider, subject, email, emailVerified }) {
+async function signinWithOAuth({ provider, subject, email, emailVerified, name: providerName, accountType = "individual" }) {
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!normalizedEmail || !emailVerified)
+        throw new errors_1.AppError(401, "Google must provide a verified email address.", "OAUTH_EMAIL_UNVERIFIED");
+
     let identity = await OAuthIdentity_1.OAuthIdentity.findOne({ provider, subject });
-    let user = identity ? await User_1.User.findById(identity.userId) : null;
-    if (!identity && email && emailVerified) {
+    let user = null;
+    if (identity) {
+        user = await User_1.User.findById(identity.userId);
+        if (!user)
+            throw new errors_1.AppError(401, "The linked employee account is unavailable.", "OAUTH_IDENTITY_UNAVAILABLE");
+    } else {
         user = await User_1.User.findOne({
-            email: new RegExp(`^${escapeEmailForRegex(email.trim())}$`, "i"),
+            email: new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i"),
         });
+        if (!user) {
+            if (accountType === "business") {
+                const accountName = typeof providerName === "string" ? providerName.trim() : "";
+                user = await createOwnerAccount({
+                    name: accountName.length >= 2 ? accountName.slice(0, 100) : normalizedEmail.slice(0, 100),
+                    email: normalizedEmail,
+                    password: (0, node_crypto_1.randomBytes)(48).toString("base64url"),
+                    accountType: "business",
+                });
+            } else {
+                const now = new Date();
+                const emailPattern = new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i");
+                const invitation = await Invitation_1.Invitation.findOneAndUpdate({
+                    email: emailPattern,
+                    acceptedAt: null,
+                    expiresAt: { $gt: now },
+                }, { $set: { acceptedAt: now } }, { new: false });
+                if (!invitation)
+                    throw new errors_1.AppError(404, "No employee account or pending invitation was found for this Google email.", "OAUTH_NO_ACCOUNT");
+
+                const accountName = typeof providerName === "string" ? providerName.trim() : "";
+                const name = accountName.length >= 2 ? accountName.slice(0, 100) : normalizedEmail.slice(0, 100);
+                try {
+                    user = await createUserFromInvitation(invitation, {
+                        name,
+                        email: normalizedEmail,
+                        password: (0, node_crypto_1.randomBytes)(48).toString("base64url"),
+                    }, now, true);
+                } catch (error) {
+                    if (error?.code === "EMAIL_IN_USE") {
+                        user = await User_1.User.findOne({
+                            email: new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i"),
+                        });
+                        if (!user)
+                            throw new errors_1.AppError(409, "An account with this email already exists.", "OAUTH_ACCOUNT_EXISTS");
+                    } else {
+                        throw error;
+                    }
+                }
+            }
+        }
     }
-    if (!user || !user.isActive || user.role !== "individual" || !await hasActiveWorkspace(user))
-        throw (0, errors_1.unauthorized)("Unable to sign in with this provider. Use the email linked to an employee account.");
+
+    if (!user.isActive)
+        throw new errors_1.AppError(403, "This employee account is inactive.", "OAUTH_ACCOUNT_INACTIVE");
+    if (accountType === "business" && user.role !== "business")
+        throw new errors_1.AppError(403, "Google sign-in is available only for business accounts.", "OAUTH_BUSINESS_ONLY");
+    if (accountType === "individual" && user.role !== "individual")
+        throw new errors_1.AppError(403, "Google sign-in is available only for employee accounts.", "OAUTH_EMPLOYEE_ONLY");
+    if (!await hasActiveWorkspace(user))
+        throw new errors_1.AppError(403, "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");
+
     if (!identity) {
-        if (!email || !emailVerified)
-            throw (0, errors_1.unauthorized)("The provider did not share a verified email address for this account.");
         try {
             identity = await OAuthIdentity_1.OAuthIdentity.create({
                 provider,
                 subject,
                 userId: user._id,
-                email: email.trim().toLowerCase(),
+                email: normalizedEmail,
             });
         } catch (error) {
             if (error?.code !== 11000)
                 throw error;
             identity = await OAuthIdentity_1.OAuthIdentity.findOne({ provider, subject });
             if (!identity || identity.userId.toString() !== user._id.toString())
-                throw (0, errors_1.unauthorized)("Unable to link this provider to the employee account.");
+                throw new errors_1.AppError(409, "This Google account is already linked to another employee.", "OAUTH_IDENTITY_CONFLICT");
         }
     }
     return createSessionForUser(user);
@@ -196,17 +248,25 @@ async function createInvitedUser(input) {
         throw (0, errors_1.unauthorized)("Invitation is invalid or expired");
     return createUserFromInvitation(invitation, input, now);
 }
-async function createUserFromInvitation(invitation, input, acceptedAt) {
+async function createUserFromInvitation(invitation, input, acceptedAt, oauth = false) {
     try {
         if (await User_1.User.exists({ email: input.email })) {
+            if (oauth)
+                throw new errors_1.AppError(409, "An account with this email already exists.", "EMAIL_IN_USE");
             throw (0, errors_1.conflict)("An account with this email already exists", "EMAIL_IN_USE");
         }
         const organization = await Organization_1.Organization.findById(invitation.organizationId).select("ownerId isActive");
-        if (!organization || organization.isActive === false)
+        if (!organization || organization.isActive === false) {
+            if (oauth)
+                throw new errors_1.AppError(403, "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");
             throw (0, errors_1.unauthorized)("This workspace is inactive");
+        }
         const owner = await User_1.User.findById(organization.ownerId);
-        if (!owner)
+        if (!owner) {
+            if (oauth)
+                throw new errors_1.AppError(403, "The invited employee workspace is unavailable.", "OAUTH_WORKSPACE_INACTIVE");
             throw (0, errors_1.unauthorized)("Workspace owner account is unavailable");
+        }
         const user = await User_1.User.create({
             organizationId: invitation.organizationId,
             teamId: invitation.teamId,

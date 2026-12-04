@@ -44,6 +44,7 @@ export function AuthForm({ initialMode = "signin" }) {
     const [invitationCode, setInvitationCode] = useState("");
     const [organizationName, setOrganizationName] = useState("");
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [errors, setErrors] = useState({});
     const [loading, setLoading] = useState(false);
     const [oauthLoading, setOAuthLoading] = useState("");
@@ -71,7 +72,22 @@ export function AuthForm({ initialMode = "signin" }) {
             const messages = {
                 cancelled: "Sign-in was canceled.",
                 not_configured: `${providerName} sign-in is not configured for this deployment. Use email and password instead.`,
-                rejected: `Unable to verify your ${providerName} sign-in. Make sure the provider account is linked to an employee account.`,
+                rejected: `Unable to verify your ${providerName} sign-in. Make sure the provider account is linked to the correct account.`,
+                invalid_state: "The sign-in request expired or could not be verified. Please try again.",
+                invalid_response: `${providerName} returned an invalid sign-in response. Please try again.`,
+                email_unverified: "Verify your email address with Google, then try again.",
+                no_account: "No employee account or pending invitation matches this Google email.",
+                employee_only: "Google sign-in is available only for employee accounts.",
+                business_only: "Google sign-in is available only for business accounts.",
+                account_inactive: "This employee account is inactive. Contact your business administrator.",
+                workspace_inactive: "This employee workspace is inactive. Contact your business administrator.",
+                identity_conflict: "This Google account is linked to a different employee account. Contact support.",
+                identity_unavailable: "The employee account linked to this Google account is unavailable. Contact support.",
+                account_exists: "An employee account with this email already exists. Try signing in again.",
+                provider_rejected: `${providerName} rejected the sign-in request. Please try again.`,
+                provider_unavailable: `${providerName} could not be reached. Please try again shortly.`,
+                token_invalid: `${providerName} returned an invalid sign-in token. Please try again.`,
+                request_rejected: `${providerName} sign-in was rejected. Please try again.`,
                 failed: `${providerName} sign-in could not be completed. Please try again.`,
             };
             Promise.resolve().then(() => {
@@ -98,6 +114,7 @@ export function AuthForm({ initialMode = "signin" }) {
         setFormMode(mode);
         setErrors({});
         setPassword("");
+        setShowPassword(false);
     };
 
     const validate = () => {
@@ -107,7 +124,7 @@ export function AuthForm({ initialMode = "signin" }) {
             if (lastName.trim().length < 1) next.lastName = "Enter your last name.";
             if (accountRole === "business") {
                 if (organizationName.trim().length < 2) next.organizationName = "Enter your organization name.";
-                if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid business email.";
+                if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email address.";
                 if (password.length < 8) next.password = "Password must be at least 8 characters.";
             } else {
                 if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter the email address that received your invite.";
@@ -193,7 +210,15 @@ export function AuthForm({ initialMode = "signin" }) {
                 <label>Six-digit invitation code<input inputMode="numeric" maxLength={6} value={invitationCode} onChange={(e) => setInvitationCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="one-time-code" placeholder="123456" required/><FieldError>{errors.invitationCode}</FieldError></label>
             </> : <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="name@company.com"/><FieldError>{errors.email}</FieldError></label>}
 
-            <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} maxLength={128} placeholder="Enter your password" required/><FieldError>{errors.password}</FieldError></label>
+            <label>Password
+                <div className="password-input">
+                    <input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} maxLength={128} placeholder="Enter your password" required/>
+                    <button type="button" className="password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                        <Icon name={showPassword ? "eyeOff" : "eye"} size={20}/>
+                    </button>
+                </div>
+                <FieldError>{errors.password}</FieldError>
+            </label>
 
             {!signingUp && <p className="auth-forgot-link"><Link href="/forgot-password">Forgot password?</Link></p>}
 
@@ -205,12 +230,12 @@ export function AuthForm({ initialMode = "signin" }) {
             </button>
         </form>
 
-        {!signingUp && accountRole === "employee" && <div className="auth-social-login">
+        {accountRole === "business" && <div className="auth-social-login">
             <div className="auth-social-divider"><span/>or<span/></div>
             <div className="auth-social-buttons">
                 <button type="button" className="auth-social-button" disabled={loading || Boolean(oauthLoading)} onClick={() => {
                     setOAuthLoading("google");
-                    window.location.assign(getOAuthUrl("google"));
+                    window.location.assign(getOAuthUrl("google", "business"));
                 }}>
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="#4285F4" d="M21.6 12.23c0-.72-.06-1.42-.18-2.09H12v3.95h5.38a4.6 4.6 0 0 1-2 3.02v2.56h3.24c1.9-1.75 2.98-4.33 2.98-7.44Z"/><path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.43l-3.24-2.56c-.9.6-2.03.96-3.38.96-2.6 0-4.8-1.76-5.59-4.13H3.06v2.64A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.41 13.84a6 6 0 0 1 0-3.68V7.52H3.06a10 10 0 0 0 0 8.96l3.35-2.64Z"/><path fill="#EA4335" d="M12 6.03c1.47 0 2.79.5 3.83 1.52l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.94 5.52l3.35 2.64C7.2 7.79 9.4 6.03 12 6.03Z"/></svg>
                     Google

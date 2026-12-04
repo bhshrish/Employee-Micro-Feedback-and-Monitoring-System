@@ -90,7 +90,7 @@ describe("CORS", () => {
             .get("/api/v1/auth/oauth/google/callback")
             .query({ state: "attacker-controlled-state", code: "authorization-code" })
             .expect(303);
-        assert.match(response.headers.location, /oauth_error=rejected/);
+        assert.match(response.headers.location, /oauth_error=invalid_state/);
         assert.ok(response.headers["set-cookie"].some((cookie) =>
             cookie.startsWith("calmwork_oauth_state_google=;")));
     });
@@ -153,6 +153,10 @@ describe("validation and date utilities", () => {
             accountType: "business",
         };
         assert.equal(signupSchema.safeParse(credentials).success, true);
+        assert.equal(signupSchema.safeParse({
+            ...credentials,
+            email: "owner@yahoo.com",
+        }).success, true);
         assert.equal(signupSchema.safeParse({
             ...credentials,
             organizationName: "Acme",

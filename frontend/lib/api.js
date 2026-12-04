@@ -169,10 +169,10 @@ export async function completeOAuthSignIn() {
     localStorage.setItem("calmwork:auth", "true");
     return result.user;
 }
-export function getOAuthUrl(provider) {
+export function getOAuthUrl(provider, accountType = "individual") {
     if (provider !== "google")
         throw new Error("Unsupported sign-in provider.");
-    return `${API_BASE}/auth/oauth/${provider}`;
+    return `${API_BASE}/auth/oauth/${provider}?accountType=${encodeURIComponent(accountType)}`;
 }
 export async function acceptInvitation(input) {
     return request("/auth/accept-invitation", { method: "POST", body: JSON.stringify(input) }, false);
