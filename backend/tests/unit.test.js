@@ -155,6 +155,10 @@ describe("validation and date utilities", () => {
         assert.equal(signupSchema.safeParse(credentials).success, true);
         assert.equal(signupSchema.safeParse({
             ...credentials,
+            email: "owner@yahoo.com",
+        }).success, true);
+        assert.equal(signupSchema.safeParse({
+            ...credentials,
             organizationName: "Acme",
             organizationSize: "11-50",
             industry: "Technology",

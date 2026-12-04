@@ -48,7 +48,7 @@ function hashState(value) {
     return createHash("sha256").update(value).digest("hex");
 }
 
-async function createAuthorizationUrl(provider) {
+async function createAuthorizationUrl(provider, accountType = "individual") {
     const settings = providerSettings(provider);
     const state = randomBytes(32).toString("base64url");
     const nonce = randomBytes(32).toString("base64url");
@@ -58,6 +58,7 @@ async function createAuthorizationUrl(provider) {
         provider,
         nonce,
         codeVerifier,
+        accountType: accountType === "business" ? "business" : "individual",
         expiresAt: new Date(Date.now() + stateLifetimeMs),
     });
 
@@ -184,6 +185,7 @@ async function completeAuthorization(provider, { state, code, error: providerErr
         email: claims.email,
         emailVerified: claims.email_verified === true || claims.email_verified === "true",
         name: claims.name,
+        accountType: oauthState.accountType,
     });
 }
 

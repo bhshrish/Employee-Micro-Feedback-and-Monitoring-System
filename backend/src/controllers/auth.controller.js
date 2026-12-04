@@ -79,6 +79,7 @@ function oauthErrorCode(error) {
         OAUTH_EMAIL_UNVERIFIED: "email_unverified",
         OAUTH_NO_ACCOUNT: "no_account",
         OAUTH_EMPLOYEE_ONLY: "employee_only",
+        OAUTH_BUSINESS_ONLY: "business_only",
         OAUTH_ACCOUNT_INACTIVE: "account_inactive",
         OAUTH_WORKSPACE_INACTIVE: "workspace_inactive",
         OAUTH_IDENTITY_CONFLICT: "identity_conflict",
@@ -123,7 +124,8 @@ exports.signin = (0, async_handler_1.asyncHandler)(async (req, res) => {
 exports.oauthStart = (0, async_handler_1.asyncHandler)(async (req, res) => {
     const provider = req.params.provider;
     try {
-        const authorization = await oauth.createAuthorizationUrl(provider);
+        const accountType = req.query.accountType === "business" ? "business" : "individual";
+        const authorization = await oauth.createAuthorizationUrl(provider, accountType);
         res.cookie(oauthStateCookieName(provider), authorization.state, oauthStateCookieOptions(provider));
         res.redirect(302, authorization.authorizationUrl);
     } catch (error) {

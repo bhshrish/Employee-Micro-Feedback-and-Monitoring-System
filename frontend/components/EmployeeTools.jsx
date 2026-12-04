@@ -13,9 +13,9 @@ function displayDate(value) {
         return "—";
     return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
-export function EmployeeTools() {
+export function EmployeeTools({ initialTab = "planner" }) {
     const toast = useToast();
-    const [tab, setTab] = useState("planner");
+    const [tab, setTab] = useState(initialTab);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -136,7 +136,7 @@ export function EmployeeTools() {
         return null;
     };
     return <section className="tools-page">
-        <header className="page-header"><div><p className="section-label">Personal workspace</p><h1>Work tools</h1><p>Plan tasks and schedule meetings or reminders.</p></div></header>
+        <header className="page-header"><div><p className="section-label">Personal workspace</p><h1>{tab === "planner" ? "Make space for focused work" : "Your time, at a glance"}</h1><p>{tab === "planner" ? "Plan tasks, estimate effort, and track time without surveillance." : "Keep focus blocks, reminders, and personal commitments together."}</p></div></header>
         <nav className="tool-tabs" aria-label="Work tools">{TABS.map(([key, label]) => <button type="button" key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)} aria-pressed={tab === key}>{label}</button>)}</nav>
         <FieldError>{error}</FieldError>
         {loading ? <Skeleton lines={5}/> : <div className="tools-content">{content()}</div>}

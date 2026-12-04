@@ -8,6 +8,7 @@ import { useToast } from "./Toast";
 import { signOutOperationsAdmin, getOperationsAdmin, getOperationsOverview, getOperationsBusinesses, setOperationsBusinessActive, getOperationsUsers, getOperationsTeams, getOperationsActivity, getOperationsAttendance, setOperationsUserActive, getOperationsLeave, decideOperationsLeave, createOperationsTeam, archiveOperationsTeam, assignOperationsTeam, exportOperationsAttendance, } from "@/lib/api";
 import { AdminAlerts } from "./admin/AdminAlerts";
 import { errorMessage, formatDate } from "./admin/adminHelpers";
+import { AdminLoginForm } from "./AdminLoginForm";
 const SECTIONS = [
     { key: "overview", label: "Overview", icon: "chart" },
     { key: "businesses", label: "Workspaces", icon: "users" },
@@ -227,15 +228,7 @@ export function AdminDashboard() {
             </main>);
     }
     if (!authorized) {
-        return (<main className="admin-auth-page">
-                <div className="admin-auth-card">
-                    <Logo inverse/>
-                    <h1>Platform operations sign-in</h1>
-                    <p>Platform access requires a one-time email code.</p>
-                    {error && <FieldError>{error}</FieldError>}
-                    <Link className="button" href="/admin/login">Continue to administrator sign in</Link>
-                </div>
-            </main>);
+        return <AdminLoginForm />;
     }
     // Authorized: full dashboard
     return (<div className="admin-layout">

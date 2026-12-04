@@ -43,7 +43,6 @@ const OAuthIdentity_1 = require("../models/OAuthIdentity");
 const email_1 = require("./email.service");
 const operationsAuth = require("./operations-auth.service");
 const errors_1 = require("../utils/errors");
-const { isBusinessEmail } = require("../utils/business-email");
 const { hasActiveWorkspace } = require("../utils/active-workspace");
 const BCRYPT_ROUNDS = 12;
 function hashRefreshToken(token) {
@@ -100,8 +99,6 @@ function publicUser(user) {
 }
 async function createOwnerAccount(input) {
     const accountType = input.accountType || "individual";
-    if (accountType === "business" && !isBusinessEmail(input.email))
-        throw (0, errors_1.badRequest)("Business accounts must use a business email address. Gmail is accepted; Yahoo, Outlook, Hotmail, and similar providers are not.", "BUSINESS_EMAIL_REQUIRED");
     if (input.email.trim().toLowerCase() === (0, env_1.getConfig)().OPS_ADMIN_EMAIL.toLowerCase())
         throw (0, errors_1.conflict)("This email is reserved for the platform administrator", "EMAIL_RESERVED");
     if (await User_1.User.exists({ email: input.email }))
@@ -156,7 +153,7 @@ async function signin(input) {
         throw (0, errors_1.unauthorized)("This workspace is inactive");
     return createSessionForUser(user);
 }
-async function signinWithOAuth({ provider, subject, email, emailVerified, name: providerName }) {
+async function signinWithOAuth({ provider, subject, email, emailVerified, name: providerName, accountType = "individual" }) {
     const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     if (!normalizedEmail || !emailVerified)
         throw new errors_1.AppError(401, "Google must provide a verified email address.", "OAUTH_EMAIL_UNVERIFIED");
@@ -172,33 +169,43 @@ async function signinWithOAuth({ provider, subject, email, emailVerified, name: 
             email: new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i"),
         });
         if (!user) {
-            const now = new Date();
-            const emailPattern = new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i");
-            const invitation = await Invitation_1.Invitation.findOneAndUpdate({
-                email: emailPattern,
-                acceptedAt: null,
-                expiresAt: { $gt: now },
-            }, { $set: { acceptedAt: now } }, { new: false });
-            if (!invitation)
-                throw new errors_1.AppError(404, "No employee account or pending invitation was found for this Google email.", "OAUTH_NO_ACCOUNT");
-
-            const accountName = typeof providerName === "string" ? providerName.trim() : "";
-            const name = accountName.length >= 2 ? accountName.slice(0, 100) : normalizedEmail.slice(0, 100);
-            try {
-                user = await createUserFromInvitation(invitation, {
-                    name,
+            if (accountType === "business") {
+                const accountName = typeof providerName === "string" ? providerName.trim() : "";
+                user = await createOwnerAccount({
+                    name: accountName.length >= 2 ? accountName.slice(0, 100) : normalizedEmail.slice(0, 100),
                     email: normalizedEmail,
                     password: (0, node_crypto_1.randomBytes)(48).toString("base64url"),
-                }, now, true);
-            } catch (error) {
-                if (error?.code === "EMAIL_IN_USE") {
-                    user = await User_1.User.findOne({
-                        email: new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i"),
-                    });
-                    if (!user)
-                        throw new errors_1.AppError(409, "An account with this email already exists.", "OAUTH_ACCOUNT_EXISTS");
-                } else {
-                    throw error;
+                    accountType: "business",
+                });
+            } else {
+                const now = new Date();
+                const emailPattern = new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i");
+                const invitation = await Invitation_1.Invitation.findOneAndUpdate({
+                    email: emailPattern,
+                    acceptedAt: null,
+                    expiresAt: { $gt: now },
+                }, { $set: { acceptedAt: now } }, { new: false });
+                if (!invitation)
+                    throw new errors_1.AppError(404, "No employee account or pending invitation was found for this Google email.", "OAUTH_NO_ACCOUNT");
+
+                const accountName = typeof providerName === "string" ? providerName.trim() : "";
+                const name = accountName.length >= 2 ? accountName.slice(0, 100) : normalizedEmail.slice(0, 100);
+                try {
+                    user = await createUserFromInvitation(invitation, {
+                        name,
+                        email: normalizedEmail,
+                        password: (0, node_crypto_1.randomBytes)(48).toString("base64url"),
+                    }, now, true);
+                } catch (error) {
+                    if (error?.code === "EMAIL_IN_USE") {
+                        user = await User_1.User.findOne({
+                            email: new RegExp(`^${escapeEmailForRegex(normalizedEmail)}$`, "i"),
+                        });
+                        if (!user)
+                            throw new errors_1.AppError(409, "An account with this email already exists.", "OAUTH_ACCOUNT_EXISTS");
+                    } else {
+                        throw error;
+                    }
                 }
             }
         }
@@ -206,7 +213,9 @@ async function signinWithOAuth({ provider, subject, email, emailVerified, name: 
 
     if (!user.isActive)
         throw new errors_1.AppError(403, "This employee account is inactive.", "OAUTH_ACCOUNT_INACTIVE");
-    if (user.role !== "individual")
+    if (accountType === "business" && user.role !== "business")
+        throw new errors_1.AppError(403, "Google sign-in is available only for business accounts.", "OAUTH_BUSINESS_ONLY");
+    if (accountType === "individual" && user.role !== "individual")
         throw new errors_1.AppError(403, "Google sign-in is available only for employee accounts.", "OAUTH_EMPLOYEE_ONLY");
     if (!await hasActiveWorkspace(user))
         throw new errors_1.AppError(403, "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");

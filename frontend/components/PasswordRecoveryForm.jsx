@@ -11,6 +11,8 @@ export function PasswordRecoveryForm({ mode }) {
     const [token, setToken] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
@@ -91,8 +93,22 @@ export function PasswordRecoveryForm({ mode }) {
                     </div>
                 </label>
                 : <>
-                        <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/></label>
-                        <label>Confirm new password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/></label>
+                        <label>New password
+                            <div className="password-recovery-input">
+                                <input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/>
+                                <button type="button" className="password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                                    <Icon name={showPassword ? "eyeOff" : "eye"} size={20}/>
+                                </button>
+                            </div>
+                        </label>
+                        <label>Confirm new password
+                            <div className="password-recovery-input">
+                                <input type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} required/>
+                                <button type="button" className="password-toggle" aria-label={showConfirmPassword ? "Hide password" : "Show password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((visible) => !visible)}>
+                                    <Icon name={showConfirmPassword ? "eyeOff" : "eye"} size={20}/>
+                                </button>
+                            </div>
+                        </label>
                     </>}
                 <FieldError>{error}</FieldError>
                 {resetting && <button className="button button-full password-recovery-submit" disabled={loading}>{loading

@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.adminSettingsSchema = exports.adminReportQuerySchema = exports.adminAuditQuerySchema = exports.adminAlertUpdateSchema = exports.adminAlertQuerySchema = exports.adminTeamSchema = exports.adminEmailParamsSchema = exports.adminUserUpdateSchema = exports.adminInviteSchema = exports.adminListQuerySchema = exports.businessIdParamsSchema = exports.teamIdParamsSchema = exports.userIdParamsSchema = exports.memberIdParamsSchema = exports.alertIdParamsSchema = exports.sessionIdParamsSchema = exports.checkoutSchema = exports.alertUpdateSchema = exports.pulseTeamQuerySchema = exports.alertQuerySchema = exports.dashboardQuerySchema = exports.userRoleSchema = exports.reportFormatQuerySchema = exports.reportPreviewQuerySchema = exports.reportQuerySchema = exports.emailChangeVerificationSchema = exports.profileSchema = exports.reportIdParamsSchema = exports.reportGenerateSchema = exports.analyticsQuerySchema = exports.sessionSummaryQuerySchema = exports.historyQuerySchema = exports.activityTagsSchema = exports.idleActivitySchema = exports.activityHeartbeatSchema = exports.stopActivitySchema = exports.startActivitySchema = exports.updateMemberSchema = exports.createTeamSchema = exports.pulseSchema = exports.invitationCreateSchema = exports.invitationAcceptSchema = exports.operationsTeamAssignmentSchema = exports.operationsTeamCreateSchema = exports.operationsStatusSchema = exports.operationsDateQuerySchema = exports.operationsListQuerySchema = exports.adminPasswordSigninSchema = exports.signinSchema = exports.signupSchema = void 0;
 exports.calendarEventSchema = exports.leaveDecisionSchema = exports.leaveCreateSchema = exports.plannerUpdateSchema = exports.plannerCreateSchema = exports.toolIdParamsSchema = exports.adminOtpVerifySchema = exports.adminOtpRequestSchema = exports.otpVerifySchema = exports.otpRequestSchema = exports.resetPasswordSchema = exports.forgotPasswordSchema = exports.invitationIdParamsSchema = void 0;
 const zod_1 = require("zod");
-const business_email_1 = require("./utils/business-email");
 const email = zod_1.z.string().trim().email().max(254);
 const password = zod_1.z.string().min(8).max(128);
 exports.signupSchema = zod_1.z.object({
@@ -14,15 +13,7 @@ exports.signupSchema = zod_1.z.object({
     organizationName: zod_1.z.string().trim().min(2).max(120).optional(),
     organizationSize: zod_1.z.enum(["1-10", "11-50", "51-200", "201-500", "501+"]).optional(),
     industry: zod_1.z.string().trim().min(2).max(80).optional(),
-}).strict().superRefine((value, context) => {
-    if (value.accountType === "business" && !(0, business_email_1.isBusinessEmail)(value.email)) {
-        context.addIssue({
-            code: "custom",
-            path: ["email"],
-            message: "Business accounts must use a business email address. Gmail is accepted; Yahoo, Outlook, Hotmail, and similar providers are not.",
-        });
-    }
-});
+}).strict();
 exports.signinSchema = zod_1.z.object({
     email,
     password,

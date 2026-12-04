@@ -144,6 +144,19 @@ describe("PULSE API", () => {
         assert.ok(acceptedInvitation?.acceptedAt);
         assert.equal(identity?.userId.toString(), session.user.id);
     });
+    it("creates and signs in a business account with any verified Google email", async () => {
+        const session = await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-business-yahoo",
+            email: "owner@yahoo.com",
+            emailVerified: true,
+            name: "Yahoo Business Owner",
+            accountType: "business",
+        });
+        assert.equal(session.user.email, "owner@yahoo.com");
+        assert.equal(session.user.role, "business");
+        assert.equal((await OAuthIdentity.findOne({ subject: "google-subject-business-yahoo" }))?.userId.toString(), session.user.id);
+    });
     it("requires a verified email and reports when no employee account or invitation matches", async () => {
         await assert.rejects(
             signinWithOAuth({
@@ -242,11 +255,11 @@ describe("PULSE API", () => {
         await request(app).get("/api/v1/reports/preview")
             .set("Authorization", `Bearer ${individual.body.accessToken}`).expect(403);
         await request(app).post("/api/v1/auth/signup").send({
-            name: "Blocked Business",
+            name: "Consumer Email Business",
             email: "owner@yahoo.com",
             password: "correct-horse-battery",
             accountType: "business",
-        }).expect(400);
+        }).expect(201);
         await request(app).post("/api/v1/auth/signup").send({
             name: "Admin Self Signup",
             email: "self-admin@example.test",

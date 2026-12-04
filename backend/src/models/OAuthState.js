@@ -7,6 +7,7 @@ const oauthStateSchema = new mongoose_1.Schema({
     provider: { type: String, enum: ["google"], required: true },
     nonce: { type: String, required: true },
     codeVerifier: { type: String, required: true },
+    accountType: { type: String, enum: ["individual", "business"], default: "individual" },
     expiresAt: { type: Date, required: true, index: { expires: 0 } },
 }, { timestamps: true });
 exports.OAuthState = mongoose_1.models.OAuthState || (0, mongoose_1.model)("OAuthState", oauthStateSchema);

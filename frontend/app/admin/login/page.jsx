@@ -1,3 +1,5 @@
-import { AdminLoginForm } from "@/components/AdminLoginForm";
-export const metadata = { title: "Administrator sign in" };
-export default function AdminLoginPage() { return <AdminLoginForm />; }
+import { redirect } from "next/navigation";
+
+export default function AdminLoginPage() {
+    redirect("/admin");
+}
