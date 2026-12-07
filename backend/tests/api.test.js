@@ -312,8 +312,18 @@ describe("PULSE API", () => {
         })
             .expect(201);
         assert.equal(invitedSession.body.user.email, "quick-invite@example.test");
+        assert.ok(invitedSession.body.user.id);
+        assert.equal(invitedSession.body.user.role, "individual");
+        assert.equal(invitedSession.body.user.organizationId, response.body.user.organizationId);
         assert.ok(invitedSession.body.accessToken);
         assert.ok(invitedSession.headers["set-cookie"]?.some((value) => value.startsWith("calmwork_refresh=")));
+
+        const employeeLogin = await request(app).post("/api/v1/auth/signin")
+            .send({ email: "quick-invite@example.test", password: "correct-horse-battery" })
+            .expect(200);
+        assert.equal(employeeLogin.body.user.id, invitedSession.body.user.id);
+        assert.equal(employeeLogin.body.user.role, "individual");
+        assert.equal(employeeLogin.body.user.organizationId, response.body.user.organizationId);
     });
     it("allows password sign-in and completes a single-use email password reset", async () => {
         const email = "password-reset@example.test";

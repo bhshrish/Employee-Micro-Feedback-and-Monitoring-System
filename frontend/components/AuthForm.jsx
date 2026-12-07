@@ -67,6 +67,10 @@ export function AuthForm({ initialMode = "signin" }) {
             return;
         oauthHandled.current = true;
         window.history.replaceState({}, "", window.location.pathname);
+        const savedAccountRole = window.sessionStorage.getItem("calmwork:oauth-account-type");
+        window.sessionStorage.removeItem("calmwork:oauth-account-type");
+        if (savedAccountRole === "business" || savedAccountRole === "employee")
+            Promise.resolve().then(() => setAccountRole(savedAccountRole));
         if (oauthError) {
             const providerName = "Google";
             const messages = {
@@ -233,8 +237,9 @@ export function AuthForm({ initialMode = "signin" }) {
         {accountRole === "business" && <div className="auth-social-login">
             <div className="auth-social-divider"><span/>or<span/></div>
             <div className="auth-social-buttons">
-                <button type="button" className="auth-social-button" disabled={loading || Boolean(oauthLoading)} onClick={() => {
+                <button type="button" className="auth-social-button" disabled={loading || Boolean(oauthLoading)} aria-label="Continue with Google as Business" onClick={() => {
                     setOAuthLoading("google");
+                    window.sessionStorage.setItem("calmwork:oauth-account-type", accountRole);
                     window.location.assign(getOAuthUrl("google", "business"));
                 }}>
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="#4285F4" d="M21.6 12.23c0-.72-.06-1.42-.18-2.09H12v3.95h5.38a4.6 4.6 0 0 1-2 3.02v2.56h3.24c1.9-1.75 2.98-4.33 2.98-7.44Z"/><path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.43l-3.24-2.56c-.9.6-2.03.96-3.38.96-2.6 0-4.8-1.76-5.59-4.13H3.06v2.64A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.41 13.84a6 6 0 0 1 0-3.68V7.52H3.06a10 10 0 0 0 0 8.96l3.35-2.64Z"/><path fill="#EA4335" d="M12 6.03c1.47 0 2.79.5 3.83 1.52l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.94 5.52l3.35 2.64C7.2 7.79 9.4 6.03 12 6.03Z"/></svg>

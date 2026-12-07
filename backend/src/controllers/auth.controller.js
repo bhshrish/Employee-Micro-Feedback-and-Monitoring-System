@@ -129,12 +129,13 @@ exports.oauthStart = (0, async_handler_1.asyncHandler)(async (req, res) => {
         res.cookie(oauthStateCookieName(provider), authorization.state, oauthStateCookieOptions(provider));
         res.redirect(302, authorization.authorizationUrl);
     } catch (error) {
-        if (!(error instanceof errors_1.AppError)) {
-            logger_1.logger.error({ provider, oauthError: "failed", errorName: error instanceof Error ? error.name : "UnknownError" }, "OAuth sign-in could not start");
-            throw error;
-        }
         const code = oauthErrorCode(error);
-        logger_1.logger.warn({ provider, oauthError: code, errorCode: error.code }, "OAuth sign-in could not start");
+        if (error instanceof errors_1.AppError) {
+            logger_1.logger.warn({ provider, oauthError: code, errorCode: error.code }, "OAuth sign-in could not start");
+        }
+        else {
+            logger_1.logger.error({ provider, oauthError: "failed", errorName: error instanceof Error ? error.name : "UnknownError" }, "OAuth sign-in could not start");
+        }
         res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`);
     }
 });
