@@ -7,6 +7,7 @@ import { pulseWeekRange, weekStart } from "../src/utils/week";
 import { pulseSchema, signinSchema, signupSchema } from "../src/schemas";
 import { calculateBurnoutScore, calculateResponseBurnoutScore } from "../src/services/burnout";
 import oauthService from "../src/services/oauth.service";
+import { getConfig } from "../src/config/env";
 const pulseAnswers = {
     mood: 4,
     stress: 2,
@@ -94,6 +95,29 @@ describe("CORS", () => {
         assert.ok(response.headers["set-cookie"].some((cookie) =>
             cookie.startsWith("calmwork_oauth_state_google=;")));
     });
+    it("redirects back to sign-in when Google sign-in is not configured", async () => {
+        const keys = ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI"];
+        const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+        for (const key of keys)
+            delete process.env[key];
+        try {
+            const response = await request(createApp({
+                ensureDatabaseConnected: async () => {},
+            }))
+                .get("/api/v1/auth/oauth/google")
+                .query({ accountType: "individual" })
+                .expect(303);
+            assert.match(response.headers.location, /\/login\?oauth_provider=google&oauth_error=not_configured$/);
+        }
+        finally {
+            for (const key of keys) {
+                if (previous[key] === undefined)
+                    delete process.env[key];
+                else
+                    process.env[key] = previous[key];
+            }
+        }
+    });
 });
 describe("validation and date utilities", () => {
     it("requires secure OAuth callback URLs registered for the exact provider route", () => {
@@ -116,6 +140,37 @@ describe("validation and date utilities", () => {
                 ...googleSettings,
                 NODE_ENV: "production",
                 GOOGLE_OAUTH_REDIRECT_URI: "http://localhost:4000/api/v1/auth/oauth/google/callback",
+            }),
+            (error) => error.code === "OAUTH_NOT_CONFIGURED",
+        );
+    });
+    it("treats empty Google OAuth env vars as not configured", () => {
+        const keys = ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI"];
+        const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+        try {
+            process.env.GOOGLE_OAUTH_CLIENT_ID = "";
+            process.env.GOOGLE_OAUTH_CLIENT_SECRET = "  ";
+            process.env.GOOGLE_OAUTH_REDIRECT_URI = "";
+            const config = getConfig();
+            assert.equal(config.GOOGLE_OAUTH_CLIENT_ID, undefined);
+            assert.equal(config.GOOGLE_OAUTH_CLIENT_SECRET, undefined);
+            assert.equal(config.GOOGLE_OAUTH_REDIRECT_URI, undefined);
+            assert.throws(() => oauthService.providerSettings("google", config), (error) => error.code === "OAUTH_NOT_CONFIGURED");
+        }
+        finally {
+            for (const key of keys) {
+                if (previous[key] === undefined)
+                    delete process.env[key];
+                else
+                    process.env[key] = previous[key];
+            }
+        }
+        assert.throws(
+            () => oauthService.providerSettings("google", {
+                NODE_ENV: "development",
+                GOOGLE_OAUTH_CLIENT_ID: "google-client",
+                GOOGLE_OAUTH_CLIENT_SECRET: "google-secret",
+                GOOGLE_OAUTH_REDIRECT_URI: "not-a-url",
             }),
             (error) => error.code === "OAUTH_NOT_CONFIGURED",
         );

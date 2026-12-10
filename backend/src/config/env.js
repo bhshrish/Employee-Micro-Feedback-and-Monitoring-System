@@ -2,14 +2,15 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getConfig = getConfig;
 const zod_1 = require("zod");
+const emptyToUndefined = (value) => typeof value === "string" && value.trim() ? value.trim() : undefined;
 const schema = zod_1.z.object({
     NODE_ENV: zod_1.z.enum(["development", "test", "production"]).default("development"),
     PORT: zod_1.z.coerce.number().int().positive().default(4000),
     MONGODB_URI: zod_1.z.string().default("mongodb://127.0.0.1:27017/pulse"),
     FRONTEND_URL: zod_1.z.string().url().default("https://localhost:3000"),
-    GOOGLE_OAUTH_CLIENT_ID: zod_1.z.string().optional(),
-    GOOGLE_OAUTH_CLIENT_SECRET: zod_1.z.string().optional(),
-    GOOGLE_OAUTH_REDIRECT_URI: zod_1.z.string().url().optional(),
+    GOOGLE_OAUTH_CLIENT_ID: zod_1.z.preprocess(emptyToUndefined, zod_1.z.string().optional()),
+    GOOGLE_OAUTH_CLIENT_SECRET: zod_1.z.preprocess(emptyToUndefined, zod_1.z.string().optional()),
+    GOOGLE_OAUTH_REDIRECT_URI: zod_1.z.preprocess(emptyToUndefined, zod_1.z.string().url().optional()),
     JWT_ACCESS_SECRET: zod_1.z.string().min(32),
     JWT_REFRESH_SECRET: zod_1.z.string().min(32),
     JWT_ADMIN_SECRET: zod_1.z.string().min(32),

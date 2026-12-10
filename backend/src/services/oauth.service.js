@@ -19,7 +19,10 @@ const stateLifetimeMs = 10 * 60 * 1000;
 
 function providerSettings(provider, config = getConfig()) {
     if (provider === "google") {
-        const { GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret, GOOGLE_OAUTH_REDIRECT_URI: redirectUri } = config;
+        const trimOrUndefined = (value) => typeof value === "string" && value.trim() ? value.trim() : undefined;
+        const clientId = trimOrUndefined(config.GOOGLE_OAUTH_CLIENT_ID);
+        const clientSecret = trimOrUndefined(config.GOOGLE_OAUTH_CLIENT_SECRET);
+        const redirectUri = trimOrUndefined(config.GOOGLE_OAUTH_REDIRECT_URI);
         if (!clientId || !clientSecret || !redirectUri)
             throw new AppError(503, "Google sign-in is not configured.", "OAUTH_NOT_CONFIGURED");
         validateRedirectUri(provider, redirectUri, config.NODE_ENV);
@@ -29,7 +32,13 @@ function providerSettings(provider, config = getConfig()) {
 }
 
 function validateRedirectUri(provider, redirectUri, nodeEnv) {
-    const url = new URL(redirectUri);
+    let url;
+    try {
+        url = new URL(redirectUri);
+    }
+    catch {
+        throw new AppError(503, `${provider} sign-in callback URL is invalid.`, "OAUTH_NOT_CONFIGURED");
+    }
     const hostname = url.hostname.toLowerCase();
     const usesLocalDevelopmentUrl = nodeEnv !== "production" &&
         url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(hostname);
