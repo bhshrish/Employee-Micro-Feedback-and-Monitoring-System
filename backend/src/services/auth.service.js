@@ -212,13 +212,13 @@ async function signinWithOAuth({ provider, subject, email, emailVerified, name: 
     }
 
     if (!user.isActive)
-        throw new errors_1.AppError(403, "This employee account is inactive.", "OAUTH_ACCOUNT_INACTIVE");
+        throw new errors_1.AppError(403, user.role === "business" ? "This business account is inactive." : "This employee account is inactive.", "OAUTH_ACCOUNT_INACTIVE");
     if (accountType === "business" && user.role !== "business")
         throw new errors_1.AppError(403, "Google sign-in is available only for business accounts.", "OAUTH_BUSINESS_ONLY");
     if (accountType === "individual" && user.role !== "individual")
         throw new errors_1.AppError(403, "Google sign-in is available only for employee accounts.", "OAUTH_EMPLOYEE_ONLY");
     if (!await hasActiveWorkspace(user))
-        throw new errors_1.AppError(403, "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");
+        throw new errors_1.AppError(403, user.role === "business" ? "This business workspace is inactive or unavailable." : "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");
 
     if (!identity) {
         try {
@@ -258,7 +258,7 @@ async function createUserFromInvitation(invitation, input, acceptedAt, oauth = f
         const organization = await Organization_1.Organization.findById(invitation.organizationId).select("ownerId isActive");
         if (!organization || organization.isActive === false) {
             if (oauth)
-                throw new errors_1.AppError(403, "This employee workspace is inactive.", "OAUTH_WORKSPACE_INACTIVE");
+                throw new errors_1.AppError(403, "This workspace is inactive or unavailable.", "OAUTH_WORKSPACE_INACTIVE");
             throw (0, errors_1.unauthorized)("This workspace is inactive");
         }
         const owner = await User_1.User.findById(organization.ownerId);

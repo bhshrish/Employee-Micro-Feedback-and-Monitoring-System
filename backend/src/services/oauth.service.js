@@ -16,6 +16,39 @@ const providerConfig = {
 };
 const jwksCache = new Map();
 const stateLifetimeMs = 10 * 60 * 1000;
+const localDevelopmentOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
+
+function allowedReturnOrigins(config = getConfig()) {
+    const configured = [config.FRONTEND_URL, ...(config.CORS_ORIGINS || "").split(",")];
+    // Outside production, keep the usual local frontend reachable even when the
+    // origin list only mentions a deployed site.
+    if (config.NODE_ENV !== "production")
+        configured.push(...localDevelopmentOrigins);
+    const origins = new Set();
+    for (const value of configured) {
+        if (typeof value !== "string" || !value.trim())
+            continue;
+        try {
+            origins.add(new URL(value.trim()).origin);
+        }
+        catch {
+            // Ignore malformed allowlist entries.
+        }
+    }
+    return origins;
+}
+
+function resolveReturnOrigin(candidate, config = getConfig()) {
+    if (typeof candidate !== "string" || !candidate || candidate.length > 2048)
+        return null;
+    try {
+        const origin = new URL(candidate).origin;
+        return allowedReturnOrigins(config).has(origin) ? origin : null;
+    }
+    catch {
+        return null;
+    }
+}
 
 function providerSettings(provider, config = getConfig()) {
     if (provider === "google") {
@@ -57,7 +90,7 @@ function hashState(value) {
     return createHash("sha256").update(value).digest("hex");
 }
 
-async function createAuthorizationUrl(provider, accountType = "individual") {
+async function createAuthorizationUrl(provider, accountType = "individual", returnOrigin = null) {
     const settings = providerSettings(provider);
     const state = randomBytes(32).toString("base64url");
     const nonce = randomBytes(32).toString("base64url");
@@ -68,6 +101,7 @@ async function createAuthorizationUrl(provider, accountType = "individual") {
         nonce,
         codeVerifier,
         accountType: accountType === "business" ? "business" : "individual",
+        returnOrigin: resolveReturnOrigin(returnOrigin),
         expiresAt: new Date(Date.now() + stateLifetimeMs),
     });
 
@@ -180,22 +214,32 @@ async function completeAuthorization(provider, { state, code, error: providerErr
     });
     if (!oauthState)
         throw new AppError(400, "The sign-in request expired. Please try again.", "OAUTH_STATE_INVALID");
-    if (providerError)
-        throw new AppError(401, "Sign-in was canceled.", "OAUTH_CANCELLED");
-    if (typeof code !== "string" || code.length > 4096)
-        throw new AppError(400, "The sign-in provider returned an invalid response.", "OAUTH_CODE_INVALID");
+    try {
+        if (providerError)
+            throw new AppError(401, "Sign-in was canceled.", "OAUTH_CANCELLED");
+        if (typeof code !== "string" || code.length > 4096)
+            throw new AppError(400, "The sign-in provider returned an invalid response.", "OAUTH_CODE_INVALID");
 
-    const settings = providerSettings(provider);
-    const idToken = await exchangeCode(provider, settings, code, oauthState.codeVerifier);
-    const claims = await verifiedClaims(settings, idToken, oauthState.nonce);
-    return auth.signinWithOAuth({
-        provider,
-        subject: claims.sub,
-        email: claims.email,
-        emailVerified: claims.email_verified === true || claims.email_verified === "true",
-        name: claims.name,
-        accountType: oauthState.accountType,
-    });
+        const settings = providerSettings(provider);
+        const idToken = await exchangeCode(provider, settings, code, oauthState.codeVerifier);
+        const claims = await verifiedClaims(settings, idToken, oauthState.nonce);
+        const session = await auth.signinWithOAuth({
+            provider,
+            subject: claims.sub,
+            email: claims.email,
+            emailVerified: claims.email_verified === true || claims.email_verified === "true",
+            name: claims.name,
+            accountType: oauthState.accountType,
+        });
+        return { ...session, returnOrigin: oauthState.returnOrigin || null };
+    }
+    catch (error) {
+        // Keep the initiating frontend origin available even when sign-in fails,
+        // so the error is shown on the site the person started from.
+        if (error && typeof error === "object" && oauthState.returnOrigin && !error.returnOrigin)
+            error.returnOrigin = oauthState.returnOrigin;
+        throw error;
+    }
 }
 
-module.exports = { createAuthorizationUrl, completeAuthorization, providerSettings };
+module.exports = { createAuthorizationUrl, completeAuthorization, providerSettings, resolveReturnOrigin };

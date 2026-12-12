@@ -49,6 +49,9 @@ function handler(req, res) {
 }
 async function main() {
     const config = (0, env_1.getConfig)();
+    if (config.NODE_ENV === "production" && !config.COOKIE_SECURE) {
+        logger_1.logger.warn("COOKIE_SECURE is disabled in production. Browsers will drop the session cookie on cross-site requests, so /auth/refresh will fail. Set COOKIE_SECURE=true when the frontend and API are on different sites.");
+    }
     await (0, app_1.ensureDatabaseConnected)();
     const jobs = (0, alerts_1.startAlertJobs)();
     const trialJob = (0, subscriptions_1.startTrialExpirationJob)();

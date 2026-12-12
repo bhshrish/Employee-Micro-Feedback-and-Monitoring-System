@@ -92,6 +92,15 @@ function oauthErrorCode(error) {
     };
     return codes[error.code] || (error.statusCode < 500 ? "request_rejected" : "failed");
 }
+function configuredFrontendOrigin() {
+    return (0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "");
+}
+function oauthReturnOrigin(candidate) {
+    return oauth.resolveReturnOrigin(candidate) || configuredFrontendOrigin();
+}
+function oauthLoginRedirect(origin, query) {
+    return `${origin.replace(/\/$/, "")}/login?${query}`;
+}
 function setSession(res, result, statusCode = 200, exposeAccessToken = true) {
     setSessionCookies(res, result);
     res.setHeader("Cache-Control", "no-store");
@@ -123,9 +132,10 @@ exports.signin = (0, async_handler_1.asyncHandler)(async (req, res) => {
 });
 exports.oauthStart = (0, async_handler_1.asyncHandler)(async (req, res) => {
     const provider = req.params.provider;
+    const returnOrigin = oauthReturnOrigin(req.query.returnTo);
     try {
         const accountType = req.query.accountType === "business" ? "business" : "individual";
-        const authorization = await oauth.createAuthorizationUrl(provider, accountType);
+        const authorization = await oauth.createAuthorizationUrl(provider, accountType, returnOrigin);
         res.cookie(oauthStateCookieName(provider), authorization.state, oauthStateCookieOptions(provider));
         res.redirect(302, authorization.authorizationUrl);
     } catch (error) {
@@ -136,12 +146,13 @@ exports.oauthStart = (0, async_handler_1.asyncHandler)(async (req, res) => {
         else {
             logger_1.logger.error({ provider, oauthError: "failed", errorName: error instanceof Error ? error.name : "UnknownError" }, "OAuth sign-in could not start");
         }
-        res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`);
+        res.redirect(303, oauthLoginRedirect(returnOrigin, `oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`));
     }
 });
 exports.oauthCallback = (0, async_handler_1.asyncHandler)(async (req, res) => {
     const provider = req.params.provider;
     res.clearCookie(oauthStateCookieName(provider), oauthStateCookieOptions(provider, false));
+    let returnOrigin = configuredFrontendOrigin();
     try {
         const state = req.query.state;
         if (typeof state !== "string" || req.cookies?.[oauthStateCookieName(provider)] !== state)
@@ -150,10 +161,12 @@ exports.oauthCallback = (0, async_handler_1.asyncHandler)(async (req, res) => {
             ...req.query,
             state,
         });
+        returnOrigin = oauthReturnOrigin(result.returnOrigin);
         setSessionCookies(res, result);
         res.setHeader("Cache-Control", "no-store");
-        res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth=success&oauth_provider=${encodeURIComponent(provider)}`);
+        res.redirect(303, oauthLoginRedirect(returnOrigin, `oauth=success&oauth_provider=${encodeURIComponent(provider)}`));
     } catch (error) {
+        returnOrigin = oauthReturnOrigin(error?.returnOrigin);
         const code = oauthErrorCode(error);
         const log = error instanceof errors_1.AppError && error.statusCode < 500
             ? logger_1.logger.warn.bind(logger_1.logger)
@@ -164,7 +177,7 @@ exports.oauthCallback = (0, async_handler_1.asyncHandler)(async (req, res) => {
             errorCode: error instanceof errors_1.AppError ? error.code : undefined,
             errorName: error instanceof Error ? error.name : "UnknownError",
         }, "OAuth callback failed");
-        res.redirect(303, `${(0, env_1.getConfig)().FRONTEND_URL.replace(/\/$/, "")}/login?oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`);
+        res.redirect(303, oauthLoginRedirect(returnOrigin, `oauth_provider=${encodeURIComponent(provider)}&oauth_error=${code}`));
     }
 });
 exports.acceptInvitation = (0, async_handler_1.asyncHandler)(async (req, res) => {
@@ -182,7 +195,7 @@ exports.acceptInvitationCodeSession = (0, async_handler_1.asyncHandler)(async (r
 exports.refresh = (0, async_handler_1.asyncHandler)(async (req, res) => {
     const raw = req.cookies?.[cookieName];
     if (!raw)
-        throw (0, errors_1.unauthorized)("Refresh cookie is required");
+        throw (0, errors_1.unauthorized)("Sign-in session cookie is missing or was blocked by the browser. Enable cookies for this site and try again.");
     setSession(res, await auth.rotateRefreshToken(raw), 200, true);
 });
 exports.logout = (0, async_handler_1.asyncHandler)(async (req, res) => {

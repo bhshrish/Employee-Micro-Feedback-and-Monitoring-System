@@ -167,21 +167,28 @@ paths:
   /auth/oauth/{provider}:
     get:
       tags: [Authentication]
-      summary: Start Google employee sign-in
-      description: Redirects the browser to the selected identity provider. The backend sets a short-lived state cookie before redirecting.
+      summary: Start Google sign-in
+      description: Redirects the browser to the selected identity provider. The backend sets a short-lived state cookie before redirecting. Pass returnTo with the browser origin that should receive the callback redirect; origins not listed in FRONTEND_URL or CORS_ORIGINS are ignored.
       parameters:
         - in: path
           name: provider
           required: true
           schema: { type: string, enum: [google] }
+        - in: query
+          name: accountType
+          schema: { type: string, enum: [individual, business], default: individual }
+        - in: query
+          name: returnTo
+          schema: { type: string, format: uri }
+          description: Frontend origin to redirect back to. Must match FRONTEND_URL or an entry in CORS_ORIGINS.
       responses:
         "302": { description: Redirect to the selected identity provider }
         "303": { description: Redirect back to the frontend sign-in page with an oauth_error query value }
   /auth/oauth/{provider}/callback:
     get:
       tags: [Authentication]
-      summary: Complete Google employee sign-in
-      description: Validates OAuth state, exchanges the authorization code, requires a verified provider email, signs in an existing employee or accepts a pending invitation, sets session cookies, and redirects to the frontend. Errors redirect with oauth_error values such as cancelled, not_configured, invalid_state, email_unverified, no_account, employee_only, account_inactive, workspace_inactive, provider_unavailable, or failed.
+      summary: Complete Google sign-in
+      description: Validates OAuth state, exchanges the authorization code, requires a verified provider email, signs in an existing account or accepts a pending invitation, sets session cookies, and redirects to the frontend origin that started the flow. Errors redirect with oauth_error values such as cancelled, not_configured, invalid_state, email_unverified, no_account, employee_only, business_only, account_inactive, workspace_inactive, provider_unavailable, or failed.
       parameters:
         - in: path
           name: provider
