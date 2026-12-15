@@ -207,6 +207,12 @@ export async function requestPasswordReset(email) {
 export async function resetPassword(input) {
     return request("/auth/reset-password", { method: "POST", body: JSON.stringify(input) }, false);
 }
+export async function changePassword(input) {
+    const result = await request("/auth/change-password", { method: "POST", body: JSON.stringify(input) }, false);
+    setAccessToken(null);
+    localStorage.removeItem("calmwork:auth");
+    return result;
+}
 export async function verifyEmailChange(token) {
     return request("/auth/email-change/verify", { method: "POST", body: JSON.stringify({ token }) }, false);
 }

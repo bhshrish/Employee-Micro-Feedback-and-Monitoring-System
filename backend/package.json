@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "migrate:legacy": "node src/migrate-legacy.js",
     "migrate:roles": "node src/migrate-roles.js",
+    "repair:auth": "node src/repair-auth-data.js",
     "seed": "node src/seed.js",
     "seed:admin": "node src/seed-admin.js"
   },

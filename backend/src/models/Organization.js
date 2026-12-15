@@ -9,6 +9,10 @@ const organizationSchema = new mongoose_1.Schema({
     industry: { type: String, trim: true, maxlength: 80 },
     ownerId: { type: mongoose_1.Schema.Types.ObjectId, ref: "User", required: true },
     isActive: { type: Boolean, default: true, index: true },
+    // Number of occupied employee seats. Owners do not consume a seat.
+    // Kept as an atomic counter so concurrent invitations cannot oversubscribe
+    // a plan; it is reconciled from User documents by the repair script.
+    employeeSeatUsage: { type: Number, default: 0, min: 0 },
     minGroupSize: { type: Number, min: 5, max: 100, default: () => (0, env_1.getConfig)().MIN_PULSE_GROUP_SIZE },
 }, { timestamps: true });
 exports.Organization = mongoose_1.models.Organization || (0, mongoose_1.model)("Organization", organizationSchema);

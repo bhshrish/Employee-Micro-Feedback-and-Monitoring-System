@@ -33,18 +33,6 @@ function createApp({ ensureDatabaseConnected } = {}) {
         allowedOrigins.push("http://localhost:3000");
     if (!allowedOrigins.includes("http://127.0.0.1:3000"))
         allowedOrigins.push("http://127.0.0.1:3000");
-    app.use((0, cors_1.default)({
-        credentials: true,
-        origin(origin, callback) {
-            if (!origin || allowedOrigins.includes(origin)) {
-                callback(null, true);
-                return;
-            }
-            callback(new Error("Origin is not allowed by CORS"));
-        },
-        methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-        allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID", "X-Razorpay-Signature"],
-    }));
     app.use((0, pino_http_1.default)({
         logger: logger_1.logger,
         serializers: {
@@ -66,6 +54,56 @@ function createApp({ ensureDatabaseConnected } = {}) {
         req.requestId = String(req.id);
         next();
     });
+    app.use((0, cookie_parser_1.default)());
+    // CSRF defense for cookie-authenticated mutations. Browsers always send
+    // Origin (or Referer) on cross-site state-changing requests, so a request
+    // carrying a session cookie from an unlisted origin is rejected. Requests
+    // without an Origin header are non-browser clients using bearer tokens.
+    app.use((req, res, next) => {
+        if (["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+            next();
+            return;
+        }
+        const hasSessionCookie = Boolean(req.cookies?.calmwork_refresh || req.cookies?.calmwork_access || req.cookies?.calmwork_operations);
+        if (!hasSessionCookie) {
+            next();
+            return;
+        }
+        const referer = req.get("referer");
+        let refererOrigin = null;
+        if (referer) {
+            try {
+                refererOrigin = new URL(referer).origin;
+            }
+            catch {
+                refererOrigin = null;
+            }
+        }
+        const origin = req.get("origin") || refererOrigin;
+        if (origin && !allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+            res.status(403).json({
+                error: {
+                    code: "CSRF_ORIGIN_MISMATCH",
+                    message: "This request did not come from an allowed origin",
+                    requestId: req.requestId,
+                },
+            });
+            return;
+        }
+        next();
+    });
+    app.use((0, cors_1.default)({
+        credentials: true,
+        origin(origin, callback) {
+            if (!origin || allowedOrigins.includes(origin)) {
+                callback(null, true);
+                return;
+            }
+            callback(new Error("Origin is not allowed by CORS"));
+        },
+        methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID", "X-Razorpay-Signature"],
+    }));
     if (ensureDatabaseConnected) {
         const healthPaths = new Set([
             "/health", "/health/live", "/health/ready",
@@ -81,7 +119,6 @@ function createApp({ ensureDatabaseConnected } = {}) {
     }
     app.use("/api/v1/webhooks/razorpay", express_1.default.raw({ type: "application/json", limit: "1mb" }), billing_controller_1.webhook);
     app.use(express_1.default.json({ limit: "64kb", strict: true }));
-    app.use((0, cookie_parser_1.default)());
     app.use(validate_1.sanitizeBody);
     app.use("/api/v1", (0, express_rate_limit_1.default)({
         windowMs: 60_000,

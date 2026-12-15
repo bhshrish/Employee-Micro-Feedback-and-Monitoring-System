@@ -177,6 +177,67 @@ describe("PULSE API", () => {
             (error) => error.code === "OAUTH_NO_ACCOUNT",
         );
     });
+    it("prevents duplicate accounts that differ only by email letter case", async () => {
+        await signup("Case-Duplicate@Example.Test").expect(201);
+        const duplicate = await signup("case-duplicate@example.test").expect(409);
+        assert.equal(duplicate.body.error.code, "EMAIL_IN_USE");
+        assert.equal(await User.countDocuments({ emailNormalized: "case-duplicate@example.test" }), 1);
+    });
+    it("never re-links a Google identity that already belongs to a different Google account", async () => {
+        const user = await signup("google-conflict@example.test", "Conflict User").expect(201);
+        await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-first",
+            email: "google-conflict@example.test",
+            emailVerified: true,
+        });
+        await assert.rejects(
+            signinWithOAuth({
+                provider: "google",
+                subject: "google-subject-second",
+                email: "google-conflict@example.test",
+                emailVerified: true,
+            }),
+            (error) => error.code === "OAUTH_IDENTITY_CONFLICT",
+        );
+        assert.equal(await OAuthIdentity.countDocuments({ userId: user.body.user.id }), 1);
+    });
+    it("does not convert an employee into a business owner through Google sign-in", async () => {
+        const employee = await signup("employee-business-attempt@example.test", "Employee").expect(201);
+        await assert.rejects(
+            signinWithOAuth({
+                provider: "google",
+                subject: "google-subject-employee-business",
+                email: "employee-business-attempt@example.test",
+                emailVerified: true,
+                accountType: "business",
+            }),
+            (error) => error.code === "OAUTH_BUSINESS_ONLY",
+        );
+        const stored = await User.findById(employee.body.user.id);
+        assert.equal(stored?.role, "individual");
+    });
+    it("rejects Google sign-in when the business workspace is suspended", async () => {
+        const session = await signinWithOAuth({
+            provider: "google",
+            subject: "google-subject-suspended",
+            email: "suspended-owner@example.test",
+            emailVerified: true,
+            name: "Suspended Owner",
+            accountType: "business",
+        });
+        await Organization.updateOne({ _id: session.user.organizationId }, { $set: { isActive: false } });
+        await assert.rejects(
+            signinWithOAuth({
+                provider: "google",
+                subject: "google-subject-suspended",
+                email: "suspended-owner@example.test",
+                emailVerified: true,
+                accountType: "business",
+            }),
+            (error) => error.code === "OAUTH_WORKSPACE_INACTIVE",
+        );
+    });
     it("serves liveness, readiness, and API docs without authentication", async () => {
         await request(app).get("/health").expect(200).expect({ status: "ok" });
         await request(app).get("/health/live").expect(200);
@@ -199,20 +260,23 @@ describe("PULSE API", () => {
         assert.equal(response.body.user.role, "individual");
         assert.equal(response.body.user.subscription.status, "trialing");
         assert.equal(new Date(response.body.user.subscription.trialEndsAt).getTime() - Date.now() >= 13 * 86_400_000, true);
-        assert.equal(response.body.user.email, email);
+        assert.equal(response.body.user.email, email.toLowerCase());
         assert.equal(response.body.user.passwordHash, undefined);
         assert.equal(response.body.accessToken, undefined);
         assert.equal(response.body.refreshToken, undefined);
         assert.equal(response.headers["set-cookie"], undefined);
-        const storedUser = await User.findOne({ email }).select("+passwordHash");
+        const storedUser = await User.findOne({ email: email.toLowerCase() }).select("+passwordHash");
         assert.ok(storedUser);
-        assert.equal(storedUser.email, email);
+        assert.equal(storedUser.email, email.toLowerCase());
+        assert.equal(storedUser.emailNormalized, email.toLowerCase());
         assert.notEqual(storedUser.passwordHash, "correct-horse-battery");
         assert.equal(await bcrypt.compare("correct-horse-battery", storedUser.passwordHash), true);
+        // Emails are stored normalized, so sign-in succeeds regardless of the
+        // letter case the person types.
         await request(app).post("/api/v1/auth/signin").send({
-            email: email.toLowerCase(),
+            email: email.toUpperCase(),
             password: "correct-horse-battery",
-        }).expect(401);
+        }).expect(200);
         await request(app).post("/api/v1/auth/signin").send({
             email,
             password: "CORRECT-HORSE-BATTERY",
@@ -396,12 +460,18 @@ describe("PULSE API", () => {
         for (const key of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_PASSWORD", "SMTP_FROM"])
             delete process.env[key];
         try {
+            // Delivery problems must not be distinguishable from "no such
+            // account": both return the same generic response.
             const missingSmtp = await request(app).post("/api/v1/auth/forgot-password")
-                .send({ email }).expect(503);
-            assert.equal(missingSmtp.body.error.code, "EMAIL_DELIVERY_UNAVAILABLE");
-            assert.match(missingSmtp.body.error.message, /SMTP_HOST/);
-            assert.doesNotMatch(missingSmtp.body.error.message, /password|secret/i);
+                .send({ email }).expect(200);
+            assert.match(missingSmtp.body.message ?? missingSmtp.body.data?.message ?? "", /If an account exists/i);
+            assert.equal(missingSmtp.body.error ?? null, null);
+            assert.doesNotMatch(JSON.stringify(missingSmtp.body), /SMTP|secret|stack/i);
             assert.equal(await PasswordResetToken.countDocuments(), 0);
+
+            const unknown = await request(app).post("/api/v1/auth/forgot-password")
+                .send({ email: "nobody@example.test" }).expect(200);
+            assert.equal(JSON.stringify(unknown.body), JSON.stringify(missingSmtp.body));
         }
         finally {
             for (const [key, value] of Object.entries(previousEnv)) {
@@ -648,6 +718,90 @@ describe("PULSE API", () => {
         const newCookie = accessCookie(rotated);
         await request(app).post("/api/v1/auth/refresh").set("Cookie", oldCookie).expect(401);
         await request(app).post("/api/v1/auth/refresh").set("Cookie", newCookie).expect(401);
+    });
+    it("changes a password, revokes every session, and invalidates old access tokens", async () => {
+        const account = await signupAndSignin("change-password@example.test");
+        const accessToken = account.body.accessToken;
+        await request(app).post("/api/v1/auth/change-password")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ currentPassword: "wrong-password", newPassword: "new-correct-password" })
+            .expect(401);
+        await request(app).post("/api/v1/auth/change-password")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ currentPassword: "correct-horse-battery", newPassword: "new-correct-password" })
+            .expect(200);
+        await request(app).post("/api/v1/auth/refresh").set("Cookie", accessCookie(account)).expect(401);
+        await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${accessToken}`).expect(401);
+        await request(app).post("/api/v1/auth/signin")
+            .send({ email: "change-password@example.test", password: "correct-horse-battery" }).expect(401);
+        await request(app).post("/api/v1/auth/signin")
+            .send({ email: "change-password@example.test", password: "new-correct-password" }).expect(200);
+    });
+    it("rejects cookie-authenticated mutations from a foreign origin", async () => {
+        const account = await signupAndSignin("csrf@example.test");
+        const cookie = accessCookie(account);
+        const blocked = await request(app).post("/api/v1/auth/logout")
+            .set("Cookie", cookie)
+            .set("Origin", "https://evil.example.test")
+            .expect(403);
+        assert.equal(blocked.body.error.code, "CSRF_ORIGIN_MISMATCH");
+        await request(app).post("/api/v1/auth/logout")
+            .set("Cookie", cookie)
+            .set("Origin", "http://localhost:3000")
+            .expect(204);
+    });
+    it("enforces the employee seat limit when inviting and accepting invitations", async () => {
+        const owner = await signupAndSignin("seat-limit-owner@example.test", "Seat Owner", "business");
+        const organizationId = owner.body.user.organizationId;
+        const teamId = owner.body.user.teamId;
+        const accessToken = owner.body.accessToken;
+        await Organization.updateOne({ _id: organizationId }, { $set: { employeeSeatUsage: 150 } });
+        const rejected = await request(app).post("/api/v1/workspace/invitations")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ email: "over-limit@example.test", teamId })
+            .expect(409);
+        assert.equal(rejected.body.error.code, "EMPLOYEE_LIMIT_REACHED");
+
+        // Two invitations race for the last seat. The atomic counter lets
+        // exactly one acceptance win.
+        await Organization.updateOne({ _id: organizationId }, { $set: { employeeSeatUsage: 149 } });
+        const rawTokens = ["seat-race-token-one-0123456789abcdef", "seat-race-token-two-0123456789abcdef"];
+        for (const [index, raw] of rawTokens.entries()) {
+            await Invitation.create({
+                organizationId,
+                teamId,
+                inviterId: owner.body.user.id,
+                email: `seat-race-${index}@example.test`,
+                tokenHash: createHmac("sha256", process.env.JWT_REFRESH_SECRET).update(raw).digest("hex"),
+                expiresAt: new Date(Date.now() + 86_400_000),
+            });
+        }
+        const attempts = await Promise.allSettled(rawTokens.map((token, index) => request(app)
+            .post("/api/v1/auth/accept-invitation/session")
+            .send({ token, email: `seat-race-${index}@example.test`, name: "Seat Race", password: "correct-horse-battery" })));
+        const succeeded = attempts.filter((attempt) => attempt.status === "fulfilled" && attempt.value.status >= 200 && attempt.value.status < 300);
+        const rejectedByLimit = attempts.filter((attempt) => attempt.status === "fulfilled" && attempt.value.status === 409);
+        assert.equal(succeeded.length, 1);
+        assert.equal(rejectedByLimit.length, 1);
+        assert.equal((await Organization.findById(organizationId))?.employeeSeatUsage, 150);
+        assert.equal(await User.countDocuments({ organizationId, role: "individual" }), 1);
+    });
+    it("does not accept revoked or expired invitations", async () => {
+        const owner = await signupAndSignin("revoked-invite-owner@example.test", "Revoked Owner", "business");
+        const raw = "revoked-invitation-token-0123456789abcdef";
+        await Invitation.create({
+            organizationId: owner.body.user.organizationId,
+            teamId: owner.body.user.teamId,
+            inviterId: owner.body.user.id,
+            email: "revoked-invitee@example.test",
+            tokenHash: createHmac("sha256", process.env.JWT_REFRESH_SECRET).update(raw).digest("hex"),
+            expiresAt: new Date(Date.now() + 86_400_000),
+            revokedAt: new Date(),
+        });
+        await request(app).post("/api/v1/auth/accept-invitation/session")
+            .send({ token: raw, email: "revoked-invitee@example.test", name: "Revoked Invitee", password: "correct-horse-battery" })
+            .expect(401);
+        assert.equal(await User.countDocuments({ email: "revoked-invitee@example.test" }), 0);
     });
     it("supports the explicit login and users paths", async () => {
         await signupAndSignin("login@example.test");

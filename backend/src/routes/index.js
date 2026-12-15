@@ -70,6 +70,7 @@ authRoutes.post("/accept-invitation/session", (0, validate_1.validateBody)(schem
 authRoutes.post("/accept-invitation/code/session", (0, validate_1.validateBody)(schemas_1.invitationCodeAcceptSchema), authController.acceptInvitationCodeSession);
 authRoutes.post("/forgot-password", (0, validate_1.validateBody)(schemas_1.forgotPasswordSchema), authController.forgotPassword);
 authRoutes.post("/reset-password", (0, validate_1.validateBody)(schemas_1.resetPasswordSchema), authController.resetPassword);
+authRoutes.post("/change-password", auth_1.authenticate, (0, validate_1.validateBody)(schemas_1.changePasswordSchema), authController.changePassword);
 authRoutes.post("/email-change/verify", (0, validate_1.validateBody)(schemas_1.emailChangeVerificationSchema), authController.verifyEmailChange);
 authRoutes.post("/otp/request", (0, validate_1.validateBody)(schemas_1.otpRequestSchema), authController.requestOtp);
 authRoutes.post("/otp/verify", (0, validate_1.validateBody)(schemas_1.otpVerifySchema), authController.verifyOtp);

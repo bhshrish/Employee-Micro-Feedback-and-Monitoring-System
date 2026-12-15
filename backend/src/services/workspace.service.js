@@ -12,12 +12,14 @@ const mongoose_1 = require("mongoose");
 const Team_1 = require("../models/Team");
 const User_1 = require("../models/User");
 const Invitation_1 = require("../models/Invitation");
+const RefreshToken_1 = require("../models/RefreshToken");
 const OtpChallenge_1 = require("../models/OtpChallenge");
 const Organization_1 = require("../models/Organization");
 const node_crypto_1 = require("node:crypto");
 const env_1 = require("../config/env");
 const errors_1 = require("../utils/errors");
 const otpService = require("./otp.service");
+const seat = require("./seat.service");
 const { sendTeamInviteEmail } = require("./email.service");
 const MAX_TEAM_INVITES = 5;
 const INVITATION_TTL_MS = 7 * 86_400_000;
@@ -48,12 +50,13 @@ async function createInvitation(organizationId, inviterId, email, teamId) {
     const team = await Team_1.Team.findOne({ _id: teamId, organizationId, archivedAt: null });
     if (!team)
         throw (0, errors_1.notFound)("Team not found");
-    if (await User_1.User.exists({ email: normalizedEmail }))
+    if (await User_1.User.exists({ email: new RegExp(`^${normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }))
         throw (0, errors_1.badRequest)("An account with this email already exists");
+    await seat.assertInvitationCapacity(organizationId, 1);
     const rawToken = (0, node_crypto_1.randomBytes)(32).toString("base64url");
     const tokenHash = (0, node_crypto_1.createHmac)("sha256", (0, env_1.getConfig)().JWT_REFRESH_SECRET).update(rawToken).digest("hex");
     const expiresAt = new Date(Date.now() + 7 * 86_400_000);
-    await Invitation_1.Invitation.updateMany({ organizationId, email: normalizedEmail, acceptedAt: null }, { $set: { acceptedAt: new Date() } });
+    await Invitation_1.Invitation.updateMany({ organizationId, email: normalizedEmail, acceptedAt: null, revokedAt: null }, { $set: { acceptedAt: new Date() } });
     await Invitation_1.Invitation.create({ organizationId, teamId, inviterId, email: normalizedEmail, tokenHash, expiresAt });
     return { email: normalizedEmail, teamId: teamId.toString(), expiresAt, token: rawToken };
 }
@@ -83,6 +86,7 @@ async function createInvitationBatch(organizationId, inviterId, emails, teamId) 
     }
 
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    await seat.assertInvitationCapacity(organizationId, normalizedEmails.length);
     const sent = [];
     const failed = [];
     for (const email of normalizedEmails) {
@@ -177,8 +181,14 @@ async function updateMember(organizationId, actorId, memberId, input) {
             throw (0, errors_1.badRequest)("At least one active Business account is required");
     }
     const update = {};
-    if (input.role)
+    let seatDelta = 0;
+    if (input.role) {
         update.role = input.role;
+        if (member.role === "individual" && input.role === "business")
+            seatDelta = -1;
+        if (member.role === "business" && input.role === "individual")
+            seatDelta = 1;
+    }
     if (input.teamId !== undefined) {
         if (input.teamId !== null) {
             if (!mongoose_1.Types.ObjectId.isValid(input.teamId) || !await Team_1.Team.exists({ _id: input.teamId, organizationId, archivedAt: null })) {
@@ -187,10 +197,28 @@ async function updateMember(organizationId, actorId, memberId, input) {
         }
         update.teamId = input.teamId;
     }
-    const user = await User_1.User.findOneAndUpdate({ _id: memberId, organizationId }, { $set: update }, { new: true })
-        .select("name email role teamId organizationId");
+    // A demotion to employee consumes a seat; a promotion releases one.
+    if (seatDelta > 0)
+        await seat.reserveEmployeeSeat(organizationId);
+    let user;
+    try {
+        user = await User_1.User.findOneAndUpdate({ _id: memberId, organizationId }, { $set: update }, { new: true })
+            .select("name email role teamId organizationId");
+    }
+    catch (error) {
+        if (seatDelta > 0)
+            await seat.releaseEmployeeSeat(organizationId);
+        throw error;
+    }
     if (!user)
         throw (0, errors_1.notFound)("Member not found");
+    if (seatDelta < 0)
+        await seat.releaseEmployeeSeat(organizationId);
+    if (input.role && input.role !== member.role) {
+        // Role changes alter authorization immediately, so existing refresh
+        // sessions for that member are revoked.
+        await RefreshToken_1.RefreshToken.updateMany({ userId: member._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    }
     return user;
 }
 async function ensureTeamAccess(organizationId, teamId, actorTeamId, canViewAll) {

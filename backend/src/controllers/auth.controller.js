@@ -45,7 +45,10 @@ const cookieName = "calmwork_refresh";
 const accessCookieName = "calmwork_access";
 function cookieOptions(path = "/api/v1/auth") {
     const config = (0, env_1.getConfig)();
-    const isSecure = Boolean(config.COOKIE_SECURE);
+    // Cross-site deployments (frontend and API on different sites) require
+    // SameSite=None, which browsers only accept together with Secure. In
+    // production we therefore always mark session cookies Secure.
+    const isSecure = config.NODE_ENV === "production" || Boolean(config.COOKIE_SECURE);
     return {
         httpOnly: true,
         secure: isSecure,
@@ -62,7 +65,7 @@ function oauthStateCookieOptions(provider, includeMaxAge = true) {
     const config = (0, env_1.getConfig)();
     return {
         httpOnly: true,
-        secure: Boolean(config.COOKIE_SECURE),
+        secure: config.NODE_ENV === "production" || Boolean(config.COOKIE_SECURE),
         sameSite: "lax",
         path: `/api/v1/auth/oauth/${provider}/callback`,
         ...(includeMaxAge ? { maxAge: 10 * 60 * 1000 } : {}),
@@ -231,6 +234,14 @@ exports.forgotPassword = (0, async_handler_1.asyncHandler)(async (req, res) => {
 exports.resetPassword = (0, async_handler_1.asyncHandler)(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json(await auth.resetPassword(req.body));
+});
+exports.changePassword = (0, async_handler_1.asyncHandler)(async (req, res) => {
+    if (!req.auth)
+        throw (0, errors_1.unauthorized)();
+    res.setHeader("Cache-Control", "no-store");
+    const result = await auth.changePassword(req.auth.userId, req.body);
+    clearSessionCookies(res);
+    res.status(200).json(result);
 });
 exports.requestOtp = (0, async_handler_1.asyncHandler)(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");

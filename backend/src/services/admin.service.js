@@ -44,6 +44,7 @@ const PulseResponse_1 = require("../models/PulseResponse");
 const RefreshToken_1 = require("../models/RefreshToken");
 const Team_1 = require("../models/Team");
 const User_1 = require("../models/User");
+const seat = require("./seat.service");
 const errors_1 = require("../utils/errors");
 const week_1 = require("../utils/week");
 const PAGE_SIZE = 25;
@@ -234,12 +235,26 @@ async function updateMember(organizationId, actorId, memberId, input) {
         throw (0, errors_1.badRequest)("At least one active Business account is required");
     }
     const wasInactive = member.isActive === false;
-    member.set(update);
-    await member.save();
-    if (update.isActive === false)
-        await revokeMemberSessions(member._id);
+    const previousRole = member.role;
     const deactivated = update.isActive === false;
     const reactivated = update.isActive === true && wasInactive;
+    // Reserve a seat before reactivation succeeds; release it after a
+    // deactivation so the counter always matches active employees.
+    if (reactivated && previousRole === "individual")
+        await seat.reserveEmployeeSeat(organizationId);
+    member.set(update);
+    try {
+        await member.save();
+    }
+    catch (error) {
+        if (reactivated && previousRole === "individual")
+            await seat.releaseEmployeeSeat(organizationId);
+        throw error;
+    }
+    if (deactivated && previousRole === "individual")
+        await seat.releaseEmployeeSeat(organizationId);
+    if (deactivated || (update.role && update.role !== previousRole))
+        await revokeMemberSessions(member._id);
     await recordAudit({
         organizationId,
         actorId,
@@ -271,12 +286,13 @@ async function issueInvitation({ organizationId, inviterId, email, teamId, }) {
         throw (0, errors_1.badRequest)("This email is reserved for the platform administrator");
     }
     const team = await resolveTeam(organizationId, teamId);
-    if (await User_1.User.exists({ email: normalized })) {
+    if (await User_1.User.exists({ email: escapeRegex(normalized) })) {
         throw (0, errors_1.conflict)("An account with this email already exists", "EMAIL_IN_USE");
     }
+    await seat.assertInvitationCapacity(organizationId, 1);
     const rawToken = (0, node_crypto_1.randomBytes)(32).toString("base64url");
     const expiresAt = new Date(Date.now() + INVITATION_DAYS * 86_400_000);
-    await Invitation_1.Invitation.updateMany({ organizationId, email: normalized, acceptedAt: null }, { $set: { acceptedAt: new Date() } });
+    await Invitation_1.Invitation.updateMany({ organizationId, email: normalized, acceptedAt: null, revokedAt: null }, { $set: { acceptedAt: new Date() } });
     const invitation = await Invitation_1.Invitation.create({
         organizationId,
         teamId: team._id,
