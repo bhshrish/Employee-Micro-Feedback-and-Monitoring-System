@@ -90,9 +90,13 @@ async function authenticate(req, _res, next) {
         const accessPayload = payload;
         if (accessPayload.typ !== "access" || !mongoose_1.Types.ObjectId.isValid(accessPayload.sub))
             throw (0, errors_1.unauthorized)();
-        const user = await User_1.User.findById(accessPayload.sub).select("organizationId teamId role isActive subscription.status subscription.trialEndsAt");
+        const user = await User_1.User.findById(accessPayload.sub).select("organizationId teamId role isActive subscription.status subscription.trialEndsAt passwordChangedAt");
         if (!user || !user.isActive)
             throw (0, errors_1.unauthorized)();
+        if (user.passwordChangedAt && typeof accessPayload.iat === "number" &&
+            accessPayload.iat * 1000 < user.passwordChangedAt.getTime()) {
+            throw (0, errors_1.unauthorized)("Access token expired");
+        }
         if (!await hasActiveWorkspace(user))
             throw (0, errors_1.unauthorized)("This business workspace is inactive");
         req.auth = {

@@ -17,6 +17,7 @@
     "seed": "npm --prefix backend run seed",
     "seed:admin": "npm --prefix backend run seed:admin",
     "migrate:roles": "npm --prefix backend run migrate:roles",
+    "repair:auth": "npm --prefix backend run repair:auth --",
     "start": "npm --workspace frontend run start",
     "start:api": "npm --prefix backend start"
   },

@@ -183,6 +183,10 @@ exports.resetPasswordSchema = zod_1.z.object({
     token: zod_1.z.string().min(32).max(128),
     password,
 }).strict();
+exports.changePasswordSchema = zod_1.z.object({
+    currentPassword: zod_1.z.string().min(1).max(128),
+    newPassword: password,
+}).strict();
 exports.otpRequestSchema = zod_1.z.object({
     email: email.optional(),
     phone: zod_1.z.string().trim().regex(/^\+[1-9]\d{7,14}$/).optional(),

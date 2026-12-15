@@ -40,7 +40,7 @@ async function fetchApi(input, init) {
         throw apiError(0, "API_UNAVAILABLE", `Can't reach the CalmWork API at ${API_BASE}. Start MongoDB and run \`npm run api:dev\` after configuring backend/.env. For a remote API, set NEXT_PUBLIC_API_URL and allow this site's origin in CORS_ORIGINS.`);
     }
 }
-async function refreshAccessToken() {
+async function refreshSession() {
     if (refreshRequest)
         return refreshRequest;
     const pending = (async () => {
@@ -60,7 +60,7 @@ async function refreshAccessToken() {
         if (payload.accessToken) {
             setAccessToken(payload.accessToken);
         }
-        return true;
+        return payload;
     })();
     refreshRequest = pending;
     try {
@@ -70,6 +70,10 @@ async function refreshAccessToken() {
         if (refreshRequest === pending)
             refreshRequest = null;
     }
+}
+async function refreshAccessToken() {
+    await refreshSession();
+    return true;
 }
 async function request(path, init = {}, canRefresh = true) {
     const responseType = init.responseType;
@@ -163,16 +167,19 @@ export async function signInWithPassword(input) {
     return result.user;
 }
 export async function completeOAuthSignIn() {
-    const result = await requestRequired("/auth/refresh", { method: "POST" }, false);
-    if (result.accessToken)
-        setAccessToken(result.accessToken);
+    const result = await refreshSession();
+    if (!result?.user)
+        throw apiError(502, "EMPTY_RESPONSE", "The CalmWork API returned an empty response.");
     localStorage.setItem("calmwork:auth", "true");
     return result.user;
 }
 export function getOAuthUrl(provider, accountType = "individual") {
     if (provider !== "google")
         throw new Error("Unsupported sign-in provider.");
-    return `${API_BASE}/auth/oauth/${provider}?accountType=${encodeURIComponent(accountType)}`;
+    const params = new URLSearchParams({ accountType });
+    if (typeof window !== "undefined" && window.location.origin)
+        params.set("returnTo", window.location.origin);
+    return `${API_BASE}/auth/oauth/${provider}?${params.toString()}`;
 }
 export async function acceptInvitation(input) {
     return request("/auth/accept-invitation", { method: "POST", body: JSON.stringify(input) }, false);
@@ -199,6 +206,12 @@ export async function requestPasswordReset(email) {
 }
 export async function resetPassword(input) {
     return request("/auth/reset-password", { method: "POST", body: JSON.stringify(input) }, false);
+}
+export async function changePassword(input) {
+    const result = await request("/auth/change-password", { method: "POST", body: JSON.stringify(input) }, false);
+    setAccessToken(null);
+    localStorage.removeItem("calmwork:auth");
+    return result;
 }
 export async function verifyEmailChange(token) {
     return request("/auth/email-change/verify", { method: "POST", body: JSON.stringify({ token }) }, false);

@@ -181,6 +181,26 @@ describe("validation and date utilities", () => {
             (error) => error.code === "OAUTH_PROVIDER_NOT_FOUND",
         );
     });
+    it("only returns OAuth origins configured for the frontend", () => {
+        const config = {
+            FRONTEND_URL: "https://app.example.test",
+            CORS_ORIGINS: "https://preview.example.test/, http://localhost:3000",
+        };
+        assert.equal(oauthService.resolveReturnOrigin("https://app.example.test", config), "https://app.example.test");
+        assert.equal(oauthService.resolveReturnOrigin("https://preview.example.test/login", config), "https://preview.example.test");
+        assert.equal(oauthService.resolveReturnOrigin("https://attacker.example", config), null);
+        assert.equal(oauthService.resolveReturnOrigin("javascript:alert(1)", config), null);
+        assert.equal(oauthService.resolveReturnOrigin("", config), null);
+        assert.equal(oauthService.resolveReturnOrigin(undefined, config), null);
+        assert.equal(
+            oauthService.resolveReturnOrigin("http://localhost:3000", {
+                FRONTEND_URL: "https://app.example.test",
+                CORS_ORIGINS: "https://preview.example.test",
+                NODE_ENV: "production",
+            }),
+            null,
+        );
+    });
     it("rejects unknown fields and ratings outside the pulse range", () => {
         assert.equal(pulseSchema.safeParse({ ...pulseAnswers, note: "extra" }).success, false);
         assert.equal(pulseSchema.safeParse({ ...pulseAnswers, mood: 6 }).success, false);

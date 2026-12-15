@@ -3,13 +3,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSubscription } from "@/lib/subscription";
 import { useTheme } from "@/lib/theme";
-import { updateProfile } from "@/lib/api";
+import { changePassword, updateProfile } from "@/lib/api";
 import { AppShell } from "./AppShell";
 import { Modal } from "./UI";
 import { Icon } from "./Icon";
 import { useToast } from "./Toast";
 function SettingsContent() {
-    const { user: contextUser, signIn, resetLocalPreferences } = useSubscription();
+    const { user: contextUser, signIn, signOut, resetLocalPreferences } = useSubscription();
     const user = contextUser;
     const { theme, setTheme } = useTheme();
     const [name, setName] = useState(user?.name ?? "");
@@ -22,6 +22,10 @@ function SettingsContent() {
     const [product, setProduct] = useState(user?.settings.notifications.productUpdates ?? false);
     const [resetOpen, setResetOpen] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [currentPassword, setCurrentPassword] = useState("");
+    const [newPassword, setNewPassword] = useState("");
+    const [confirmPassword, setConfirmPassword] = useState("");
+    const [changingPassword, setChangingPassword] = useState(false);
     const toast = useToast();
     const router = useRouter();
     const save = async (e) => {
@@ -57,6 +61,26 @@ function SettingsContent() {
             setSaving(false);
         }
     };
+    const savePassword = async (e) => {
+        e.preventDefault();
+        if (newPassword !== confirmPassword) {
+            toast("The new passwords do not match.");
+            return;
+        }
+        setChangingPassword(true);
+        try {
+            await changePassword({ currentPassword, newPassword });
+            toast("Password changed. Please sign in again.");
+            await signOut().catch(() => { });
+            router.push("/login");
+        }
+        catch (error) {
+            toast(error instanceof Error ? error.message : "Could not change your password.");
+        }
+        finally {
+            setChangingPassword(false);
+        }
+    };
     return <div className="settings-page">
         <div className="app-page-heading">
             <div>
@@ -74,6 +98,15 @@ function SettingsContent() {
                     {pendingEmail && <p className="form-note" role="status">A verification link was sent to {pendingEmail}. Your sign-in email will remain {user?.email} until you verify it.</p>}
                 </div>
             </section>
+            {user?.hasPassword && <section className="settings-section">
+                <div><h2>Password</h2><p>Changing your password signs you out of every device.</p></div>
+                <form className="settings-fields" onSubmit={savePassword}>
+                    <label>Current password<input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" required/></label>
+                    <label>New password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" minLength={8} required/></label>
+                    <label>Confirm new password<input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} required/></label>
+                    <button className="button" disabled={changingPassword}>{changingPassword ? "Updating…" : "Change password"}</button>
+                </form>
+            </section>}
             <section className="settings-section">
                 <div><h2>Appearance</h2><p>Choose the display that feels most comfortable. This preference is saved on this browser.</p></div>
                 <div className="settings-fields">
